@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#1c3b32">
+  <title>美股投資組合</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="description" content="在瀏覽器裡記錄美股持股、成本與損益。資料只存在這台裝置。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-us">
+  <header class="site-header">
+    <div class="wrap">
+      <p class="eyebrow">學習用小工具</p>
+      <h1>美股投資組合</h1>
+      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。所有資料只留在這台瀏覽器，不會上傳。</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <noscript>
+      <p>這個工具需要 JavaScript。請用瀏覽器開啟，並允許 JavaScript。</p>
+    </noscript>
+
+    <!-- 上方四個合計數字，由 app.js 填入 -->
+    <section class="summary" aria-label="投資組合合計">
+      <article class="summary-card">
+        <h2>總市值</h2>
+        <p id="sum-market" class="figure">—</p>
+      </article>
+      <article class="summary-card">
+        <h2>總成本</h2>
+        <p id="sum-cost" class="figure">—</p>
+      </article>
+      <article class="summary-card">
+        <h2>總損益</h2>
+        <p id="sum-pl" class="figure">—</p>
+      </article>
+      <article class="summary-card">
+        <h2>總報酬率</h2>
+        <p id="sum-pct" class="figure">—</p>
+      </article>
+    </section>
+    <p id="sum-note" class="note"></p>
+    <p id="status" class="status" role="status"></p>
+
+    <div class="toolbar">
+      <button type="button" class="btn primary" id="add-open">新增持股</button>
+      <button type="button" class="btn" id="refresh-btn">更新股價</button>
+      <button type="button" class="btn" id="template-btn">下載空白範本</button>
+      <button type="button" class="btn" id="import-btn">匯入 CSV</button>
+      <button type="button" class="btn" id="settings-open">設定</button>
+      <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
+    </div>
+
+    <div class="section-head">
+      <h2>持股<span id="holdings-count"></span></h2>
+    </div>
+    <p id="holdings-hint" class="hint">點任一列可以看那一檔的歷史股價。加碼、減碼、編輯、刪除不會離開這個頁面。</p>
+
+    <div class="table-wrap">
+      <table id="holdings-table" hidden>
+        <caption class="visually-hidden">持股明細</caption>
+        <thead>
+          <tr>
+            <th scope="col">代號</th>
+            <th scope="col">股數</th>
+            <th scope="col" title="每股平均成本">每股成本</th>
+            <th scope="col">現價</th>
+            <th scope="col">市值</th>
+            <th scope="col">總成本</th>
+            <th scope="col">損益</th>
+            <th scope="col">損益%</th>
+            <th scope="col">操作</th>
+          </tr>
+        </thead>
+        <tbody id="holdings-body"></tbody>
+      </table>
+    </div>
+    <p id="empty-state" class="empty-state" hidden>還沒有持股。你可以按「新增持股」一檔一檔輸入，或先「下載空白範本」，用 Excel 填好再匯入。</p>
+
+    <section id="chart-panel" class="panel" hidden>
+      <div class="chart-head">
+        <div>
+          <h2 id="chart-title">歷史股價</h2>
+          <p id="chart-sub" class="hint"></p>
+        </div>
+        <div class="range-buttons">
+          <button type="button" class="btn small" data-range="1m" aria-pressed="false">1個月</button>
+          <button type="button" class="btn small" data-range="6m" aria-pressed="false">6個月</button>
+          <button type="button" class="btn small is-active" data-range="1y" aria-pressed="true">1年</button>
+        </div>
+      </div>
+      <p id="chart-message" class="hint" role="status"></p>
+      <div class="chart-box">
+        <canvas id="price-chart" role="img" aria-label="歷史股價走勢圖"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>股價來自 Twelve Data，可能有延遲，只適合學習，不構成投資建議。</p>
+      <p>持股與金鑰存在這台瀏覽器的 localStorage，不會上傳到這個網站。</p>
+    </div>
+  </footer>
+
+  <!-- 新增持股 -->
+  <dialog id="add-dialog">
+    <form id="add-form">
+      <h2>新增持股</h2>
+      <p class="hint">代號用美股代碼，例如 AAPL。成本是「每股」平均買進價格，單位是美元。</p>
+      <label for="add-ticker">代號</label>
+      <input id="add-ticker" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <label for="add-shares">股數</label>
+      <input id="add-shares" type="text" inputmode="decimal" autocomplete="off">
+      <label for="add-cost">每股成本（美元）</label>
+      <input id="add-cost" type="text" inputmode="decimal" autocomplete="off">
+      <p id="add-error" class="form-error trouble" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="add-cancel">取消</button>
+        <button type="submit" class="btn primary">加入</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 加碼：股數增加，並重算加權平均成本 -->
+  <dialog id="buy-dialog">
+    <form id="buy-form">
+      <h2 id="buy-title">加碼</h2>
+      <p id="buy-current"></p>
+      <p class="hint">新的每股成本 =（原股數 × 原成本 + 買進股數 × 買進價格）÷ 新的總股數。</p>
+      <label for="buy-shares">買進股數</label>
+      <input id="buy-shares" type="text" inputmode="decimal" autocomplete="off">
+      <label for="buy-price">買進價格（每股，美元）</label>
+      <input id="buy-price" type="text" inputmode="decimal" autocomplete="off">
+      <p id="buy-error" class="form-error trouble" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="buy-cancel">取消</button>
+        <button type="submit" class="btn primary">確認加碼</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 減碼：股數減少，每股成本不變。賣到 0 會再確認一次才移除 -->
+  <dialog id="sell-dialog">
+    <form id="sell-form">
+      <h2 id="sell-title">減碼</h2>
+      <p id="sell-current"></p>
+      <p class="hint">賣出不會改變每股成本。不能賣超過目前持有的股數。</p>
+      <label for="sell-shares">賣出股數</label>
+      <input id="sell-shares" type="text" inputmode="decimal" autocomplete="off">
+      <p id="sell-error" class="form-error trouble" role="alert"></p>
+      <p id="sell-warn" class="trouble" hidden>賣出後這檔會變成 0 股，並從清單移除。</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="sell-cancel">取消</button>
+        <button type="submit" class="btn primary" id="sell-submit">確認減碼</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 直接改數字 -->
+  <dialog id="edit-dialog">
+    <form id="edit-form">
+      <h2 id="edit-title">編輯持股</h2>
+      <p class="hint">這裡直接改股數和每股成本，不會幫你用加碼公式重算。代號不能在這裡改，若要換代號請刪除後重加。</p>
+      <label for="edit-shares">股數</label>
+      <input id="edit-shares" type="text" inputmode="decimal" autocomplete="off">
+      <label for="edit-cost">每股成本（美元）</label>
+      <input id="edit-cost" type="text" inputmode="decimal" autocomplete="off">
+      <p id="edit-error" class="form-error trouble" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="edit-cancel">取消</button>
+        <button type="submit" class="btn primary">儲存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog">
+    <form id="confirm-form">
+      <h2>刪除持股</h2>
+      <p id="confirm-message"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="confirm-no">取消</button>
+        <button type="submit" class="btn danger">刪除</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 匯入前先預覽。有問題的列不會寫進清單 -->
+  <dialog id="import-dialog">
+    <form id="import-form">
+      <h2>匯入 CSV</h2>
+      <fieldset>
+        <legend>成本欄的意思</legend>
+        <label><input type="radio" name="cost-mode" value="unit" checked> 單位成本（每股價格）</label>
+        <label><input type="radio" name="cost-mode" value="total"> 總成本（這筆一共花了多少）</label>
+      </fieldset>
+      <p id="cost-hint" class="hint"></p>
+      <fieldset>
+        <legend>和目前清單的關係</legend>
+        <label><input type="radio" name="import-mode" value="merge" checked> 合併到現有持股</label>
+        <label><input type="radio" name="import-mode" value="replace"> 取代現有持股</label>
+      </fieldset>
+      <p id="import-mode-hint" class="hint"></p>
+      <p id="import-warning" class="trouble" hidden></p>
+      <p id="import-summary" class="hint"></p>
+      <div class="preview-wrap">
+        <table class="preview-table">
+          <thead>
+            <tr>
+              <th>列</th>
+              <th>代號</th>
+              <th>股數</th>
+              <th>檔案成本</th>
+              <th>每股成本</th>
+              <th>檢查</th>
+            </tr>
+          </thead>
+          <tbody id="import-preview"></tbody>
+        </table>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="import-cancel">取消</button>
+        <button type="submit" class="btn primary" id="import-confirm">確認合併</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <h2>設定</h2>
+      <label for="api-key">Twelve Data API 金鑰</label>
+      <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="貼上你的免費金鑰">
+      <label class="check-row" for="show-key">
+        <input id="show-key" type="checkbox">
+        顯示金鑰
+      </label>
+      <p class="hint">金鑰只存在這台瀏覽器，用來向 Twelve Data 查股價。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
+      <p class="hint">免費方案大約每分鐘 8 檔、每天 800 次。金鑰不要貼到 GitHub。</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn primary" id="save-key">儲存金鑰</button>
+      </div>
+      <fieldset>
+        <legend>漲跌顏色</legend>
+        <label><input type="radio" name="color-mode" value="us" checked> 綠漲紅跌（美股常見，預設）</label>
+        <label><input type="radio" name="color-mode" value="tw"> 紅漲綠跌（台灣常見）</label>
+      </fieldset>
+      <p class="hint">顏色會立刻套用並記住。錯誤訊息固定是褐色，不會跟著漲跌顏色對調。</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="settings-close">關閉</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!--
+    腳本順序不要對調：
+    1. Chart.js 套件（畫圖）
+    2. portfolio.js 計算
+    3. prices.js 查股價
+    4. chart-view.js 把價格畫出來
+    5. app.js 把按鈕和畫面接起來
+  -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="portfolio.js"></script>
+  <script src="prices.js"></script>
+  <script src="chart-view.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
