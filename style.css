@@ -1,0 +1,465 @@
+/* 整個網站的外觀。顏色分成「裝飾用的深綠」和「漲跌用的綠／紅」，避免混在一起。 */
+
+:root {
+  --bg: #f3ecdf;
+  --surface: #fffaf2;
+  --ink: #241c14;
+  --muted: #6f6256;
+  --line: #e4d8c6;
+  --accent: #1c3b32;
+  --accent-soft: #e7f2ec;
+  --clay: #9a6232;
+  --trouble: #8a4b08;
+  --shadow: 0 10px 30px rgba(60, 40, 20, 0.06);
+  --up: #0b7a43;
+  --down: #c62828;
+}
+
+/* 預設是美股常見的綠漲紅跌。紅漲綠跌時，只對調這兩個變數。 */
+body.theme-us {
+  --up: #0b7a43;
+  --down: #c62828;
+}
+
+body.theme-tw {
+  --up: #c62828;
+  --down: #0b7a43;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html { font-size: 16px; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background:
+    radial-gradient(900px 320px at 0% -10%, #f8f3e8, transparent 55%),
+    var(--bg);
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
+  line-height: 1.5;
+}
+
+button, input { font: inherit; color: inherit; }
+
+button { cursor: pointer; }
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #e09a3e;
+  outline-offset: 2px;
+}
+
+.wrap {
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.site-header {
+  background: var(--accent);
+  color: #f6f1e6;
+  padding: 28px 0 22px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: #e7b48a;
+  font-weight: 700;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.25;
+}
+
+.lede {
+  margin: 8px 0 0;
+  max-width: 40rem;
+  color: #d7e4dc;
+}
+
+main { padding: 22px 0 48px; }
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.summary-card,
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+
+.summary-card { padding: 14px 16px; }
+
+.summary-card h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.figure {
+  margin: 8px 0 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.note, .hint, .sub {
+  color: var(--muted);
+}
+
+.note { margin: 12px 0 0; }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 8px;
+}
+
+.btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-weight: 700;
+}
+
+.btn:hover { border-color: #c8b89f; }
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f7f3ea;
+}
+
+.btn.primary:hover { background: #163029; }
+
+.btn.danger {
+  background: transparent;
+  border-color: transparent;
+  color: #8d2c2c;
+}
+
+.btn.small {
+  padding: 6px 10px;
+  font-size: 0.92rem;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.section-head h2 { margin: 0; }
+
+.table-wrap { overflow-x: auto; }
+
+#holdings-table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+#holdings-table th,
+#holdings-table td {
+  padding: 10px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+#holdings-table th {
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 700;
+  background: #fbf6ee;
+}
+
+#holdings-table th:first-child,
+#holdings-table td.ticker,
+#holdings-table td.actions { text-align: left; }
+
+#holdings-table tr { cursor: pointer; }
+
+#holdings-table tbody tr:hover { background: #fbf7f0; }
+
+#holdings-table tr.is-selected { background: var(--accent-soft); }
+
+.symbol { font-weight: 700; }
+
+button.linkish {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sub { font-size: 0.85rem; font-weight: 500; }
+
+.stack { display: flex; flex-direction: column; align-items: flex-end; }
+
+td.actions {
+  white-space: nowrap;
+}
+
+td.actions .btn { margin: 0 4px 4px 0; }
+
+.gain { color: var(--up); font-weight: 700; }
+.loss { color: var(--down); font-weight: 700; }
+.flat { color: var(--ink); font-weight: 700; }
+.trouble { color: var(--trouble); font-weight: 700; }
+
+#holdings-table td .trouble {
+  white-space: normal;
+  text-align: right;
+  max-width: 16rem;
+}
+
+.empty-state {
+  padding: 28px 8px;
+  color: var(--muted);
+}
+
+#chart-panel { margin-top: 18px; padding: 16px; }
+
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.chart-head h2 { margin: 0; }
+
+.range-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.range-buttons .btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f7f3ea;
+}
+
+.chart-box { height: 320px; margin-top: 8px; }
+
+.site-footer {
+  padding: 8px 0 32px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.site-footer p { margin: 4px 0; }
+
+dialog {
+  border: none;
+  padding: 0;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 80px rgba(40, 24, 10, 0.28);
+}
+
+dialog::backdrop { background: rgba(36, 24, 16, 0.48); }
+
+dialog form { padding: 20px; }
+
+dialog h2 { margin: 0 0 8px; }
+
+label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 700;
+}
+
+input[type="text"],
+input[type="password"],
+input:not([type="radio"]):not([type="checkbox"]):not([type="file"]) {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+fieldset {
+  margin: 14px 0 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+fieldset label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+fieldset input { margin-top: 3px; }
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.form-error { min-height: 1.4em; margin: 8px 0 0; }
+
+.check-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.preview-wrap {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.preview-table th,
+.preview-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.preview-table tr.row-bad { background: #fde8d8; }
+
+a { color: #1d4e89; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 800px) {
+  .summary { grid-template-columns: 1fr 1fr; }
+  h1 { font-size: 1.7rem; }
+  .figure { font-size: 1.25rem; }
+}
+
+@media (max-width: 720px) {
+  .wrap { width: min(1120px, calc(100% - 20px)); }
+
+  #holdings-table { min-width: 0; }
+
+  #holdings-table thead { display: none; }
+
+  #holdings-table,
+  #holdings-table tbody,
+  #holdings-table tr,
+  #holdings-table td {
+    display: block;
+    width: 100%;
+  }
+
+  #holdings-table tr {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  #holdings-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+    border: none;
+    text-align: right;
+  }
+
+  #holdings-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 700;
+    text-align: left;
+  }
+
+  #holdings-table td.ticker { display: block; text-align: left; }
+  #holdings-table td.ticker::before { display: none; }
+
+  #holdings-table td.actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    white-space: normal;
+  }
+
+  #holdings-table td.actions::before { display: none; }
+
+  .stack { align-items: flex-end; }
+
+  .chart-box { height: 240px; }
+}
+
+@media (max-width: 460px) {
+  .toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .toolbar .btn { width: 100%; }
+}

@@ -1,0 +1,467 @@
+/*
+ * portfolio.js
+ * 這一檔只處理「數字和清單」，不碰畫面、也不上網。
+ * 加碼後的均價、減碼能不能賣、CSV 怎麼讀，都在這裡。
+ * 同一個檔案可以給網頁用（window.Portfolio），也可以給 node 測試用。
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  }
+  root.Portfolio = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  // 金額先留到小數第四位，避免平均成本太早被四捨五入而越算越歪。
+  // 畫面上仍只顯示兩位小數。
+  function roundMoney(value) {
+    return Math.round(value * 10000) / 10000;
+  }
+
+  // 有的券商可以買零股，股數最多留到小數第六位。
+  function roundShares(value) {
+    return Math.round(value * 1000000) / 1000000;
+  }
+
+  function makeId() {
+    return 'h_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  // 代號前後空白拿掉，並轉成大寫。Aapl 和 AAPL 視為同一檔。
+  function normalizeTicker(raw) {
+    return String(raw == null ? '' : raw).trim().toUpperCase();
+  }
+
+  function tickerError(ticker) {
+    if (!ticker) return '代號不能空白。';
+    // 允許 BRK.B 這種帶點的代號，也允許部分帶減號的寫法。
+    if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(ticker)) {
+      return '代號格式不正確，請用美股代號，例如 AAPL 或 BRK.B。';
+    }
+    return null;
+  }
+
+  function createHolding(ticker, shares, avgCost) {
+    var symbol = normalizeTicker(ticker);
+    var symbolError = tickerError(symbol);
+    if (symbolError) throw new Error(symbolError);
+
+    var shareCount = Number(shares);
+    var cost = Number(avgCost);
+    if (!Number.isFinite(shareCount) || roundShares(shareCount) <= 0) {
+      throw new Error('股數必須大於 0。');
+    }
+    if (!Number.isFinite(cost) || cost < 0) {
+      throw new Error('成本不能是負數。');
+    }
+
+    return {
+      id: makeId(),
+      ticker: symbol,
+      shares: roundShares(shareCount),
+      avgCost: roundMoney(cost),
+    };
+  }
+
+  // 新增一檔。若清單裡已經有同一代號，請改走加碼，避免同一檔被拆成兩列。
+  function addHolding(holdings, ticker, shares, avgCost) {
+    var created = createHolding(ticker, shares, avgCost);
+    var duplicated = holdings.some(function (item) {
+      return item.ticker === created.ticker;
+    });
+    if (duplicated) {
+      throw new Error('已經有 ' + created.ticker + ' 了，請改用「加碼」。');
+    }
+    return holdings.concat(created);
+  }
+
+  // 加碼：新均價 = (原股數 × 原均價 + 新股數 × 新價格) / 新的總股數。
+  // 例如原本 10 股、均價 100，再買 10 股、價格 130，新均價是 115。
+  function applyBuy(holding, buyShares, buyPrice) {
+    var shares = Number(buyShares);
+    var price = Number(buyPrice);
+    if (!Number.isFinite(shares) || roundShares(shares) <= 0) {
+      throw new Error('買進股數必須大於 0。');
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      throw new Error('買進價格不能是負數。');
+    }
+
+    var added = roundShares(shares);
+    var newShares = roundShares(holding.shares + added);
+    var newAvg = roundMoney(
+      (holding.shares * holding.avgCost + added * price) / (holding.shares + added)
+    );
+
+    return {
+      id: holding.id,
+      ticker: holding.ticker,
+      shares: newShares,
+      avgCost: newAvg,
+    };
+  }
+
+  // 減碼：股數減少，每股成本維持不變。
+  // 賣出股數不可超過持有股數。賣到 0 時不留下 0 股的列，交由畫面詢問後移除。
+  function applySell(holding, sellShares) {
+    var shares = Number(sellShares);
+    if (!Number.isFinite(shares) || shares <= 0) {
+      throw new Error('賣出股數必須大於 0。');
+    }
+
+    var sold = roundShares(shares);
+    var held = roundShares(holding.shares);
+    if (sold <= 0) throw new Error('賣出股數必須大於 0。');
+    if (sold > held) {
+      throw new Error('不能賣超過持有股數（目前 ' + held + ' 股）。');
+    }
+
+    var left = roundShares(held - sold);
+    if (left <= 0) {
+      return { holding: null, removed: true };
+    }
+
+    return {
+      removed: false,
+      holding: {
+        id: holding.id,
+        ticker: holding.ticker,
+        shares: left,
+        avgCost: holding.avgCost,
+      },
+    };
+  }
+
+  // 直接改股數和每股成本，不幫使用者重算。代號維持原樣。
+  function applyEdit(holding, shares, avgCost) {
+    var created = createHolding(holding.ticker, shares, avgCost);
+    return {
+      id: holding.id,
+      ticker: holding.ticker,
+      shares: created.shares,
+      avgCost: created.avgCost,
+    };
+  }
+
+  // 單一一檔的成本、市值和損益。price 還沒抓到時，市值和損益是 null。
+  function positionStats(holding, price) {
+    var cost = holding.shares * holding.avgCost;
+    if (price == null || !Number.isFinite(price)) {
+      return { cost: cost, market: null, pl: null, plPct: null };
+    }
+    var market = holding.shares * price;
+    var pl = market - cost;
+    // 成本是 0（例如獲贈）時，報酬率沒有意義，用 null 表示畫面顯示「—」。
+    var plPct = cost === 0 ? null : pl / cost;
+    return { cost: cost, market: market, pl: pl, plPct: plPct };
+  }
+
+  // 上方合計。只要還有任何一檔沒有股價，就不計算總市值和總損益，
+  // 免得用「完整成本」去減「只有一部分的市值」而得到錯的損益。
+  function summarize(holdings, priceOf) {
+    var totalCost = 0;
+    var totalMarket = 0;
+    var missing = 0;
+
+    holdings.forEach(function (holding) {
+      var stats = positionStats(holding, priceOf(holding.ticker));
+      totalCost += stats.cost;
+      if (stats.market == null) missing += 1;
+      else totalMarket += stats.market;
+    });
+
+    var complete = missing === 0;
+    var market = complete ? totalMarket : null;
+    var pl = complete ? totalMarket - totalCost : null;
+    var plPct = null;
+    if (complete) {
+      plPct = totalCost === 0 ? (totalMarket === 0 ? 0 : null) : pl / totalCost;
+    }
+
+    return {
+      totalCost: totalCost,
+      totalMarket: market,
+      pl: pl,
+      plPct: plPct,
+      missing: missing,
+      complete: complete,
+      count: holdings.length,
+    };
+  }
+
+  // Excel 在繁體中文環境要看到正確中文，CSV 需要 UTF-8 BOM，換行用 CRLF。
+  function csvTemplate() {
+    return '\uFEFF代號,股數,成本\r\n';
+  }
+
+  // 讀檔時先試 UTF-8。若標題不是中文，再試 Big5，
+  // 因為 Windows Excel 有時會把 CSV 存成系統用的 Big5。
+  function decodeCsvBuffer(buffer) {
+    var bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    var utf8 = new TextDecoder('utf-8').decode(bytes);
+    if (utf8.indexOf('代號') !== -1 || utf8.indexOf('股數') !== -1 || utf8.indexOf('成本') !== -1) {
+      return utf8;
+    }
+    try {
+      var big5 = new TextDecoder('big5').decode(bytes);
+      if (big5.indexOf('代號') !== -1 || big5.indexOf('股數') !== -1 || big5.indexOf('成本') !== -1) {
+        return big5;
+      }
+    } catch (error) {
+      // 這個環境沒有 Big5 解碼時，就沿用 UTF-8 的結果。
+    }
+    return utf8;
+  }
+
+  // 範本是逗號。若使用者的 Excel 存成 TAB 或分號，第一列沒有逗號時幫他轉過來。
+  function normalizeDelimiters(text) {
+    var source = String(text);
+    var firstLine = source.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0];
+    var commas = (firstLine.match(/,/g) || []).length;
+    if (commas > 0) return source;
+
+    var semicolons = (firstLine.match(/;/g) || []).length;
+    var tabs = (firstLine.match(/\t/g) || []).length;
+    if (semicolons === 0 && tabs === 0) return source;
+    if (semicolons >= tabs) return source.replace(/;/g, ',');
+    return source.replace(/\t/g, ',');
+  }
+
+  // 簡易 CSV 解析，支援引號與引號內的逗號，例如 "1,000"。
+  function parseCsvRecords(text) {
+    var src = String(text).replace(/^\uFEFF/, '');
+    var records = [];
+    var row = [];
+    var field = '';
+    var inQuotes = false;
+    var line = 1;
+    var recordLine = 1;
+
+    function endField() {
+      row.push(field);
+      field = '';
+    }
+
+    function endRow() {
+      var hasContent = row.some(function (cell) {
+        return String(cell).trim() !== '';
+      });
+      if (hasContent) {
+        records.push({
+          line: recordLine,
+          cells: row.map(function (cell) {
+            return String(cell).trim();
+          }),
+        });
+      }
+      row = [];
+      recordLine = line;
+    }
+
+    for (var i = 0; i < src.length; i += 1) {
+      var ch = src[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (src[i + 1] === '"') {
+            field += '"';
+            i += 1;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          if (ch === '\n') line += 1;
+          field += ch;
+        }
+        continue;
+      }
+
+      if (ch === '"') {
+        inQuotes = true;
+        continue;
+      }
+      if (ch === ',') {
+        endField();
+        continue;
+      }
+      if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && src[i + 1] === '\n') i += 1;
+        endField();
+        line += 1;
+        endRow();
+        continue;
+      }
+      field += ch;
+    }
+
+    if (field.length > 0 || row.length > 0) {
+      endField();
+      endRow();
+    }
+    return records;
+  }
+
+  function isHeaderRow(cells) {
+    var first = String(cells[0] || '').replace(/\s+/g, '');
+    var lower = first.toLowerCase();
+    return first === '代號' || lower === 'symbol' || lower === 'ticker';
+  }
+
+  function parsePositiveNumber(raw, label) {
+    if (raw == null || String(raw).trim() === '') {
+      return { value: null, error: label + '不能空白。' };
+    }
+    var n = Number(String(raw).replace(/,/g, '').trim());
+    if (!Number.isFinite(n)) return { value: null, error: label + '必須是數字。' };
+    if (n <= 0) return { value: null, error: label + '必須大於 0。' };
+    return { value: n, error: null };
+  }
+
+  function parseNonNegativeNumber(raw, label) {
+    if (raw == null || String(raw).trim() === '') {
+      return { value: null, error: label + '不能空白。' };
+    }
+    var n = Number(String(raw).replace(/,/g, '').trim());
+    if (!Number.isFinite(n)) return { value: null, error: label + '必須是數字。' };
+    if (n < 0) return { value: null, error: label + '不能是負數。' };
+    return { value: n, error: null };
+  }
+
+  function validateImportRow(record, costMode) {
+    var cells = record.cells;
+    var errors = [];
+    if (cells.length !== 3) errors.push('請剛好三欄：代號、股數、成本。');
+
+    var ticker = normalizeTicker(cells[0] || '');
+    var symbolError = tickerError(ticker);
+    if (symbolError) errors.push(symbolError);
+
+    var sharesParsed = parsePositiveNumber(cells[1], '股數');
+    var costParsed = parseNonNegativeNumber(cells[2], '成本');
+    if (sharesParsed.error) errors.push(sharesParsed.error);
+    if (costParsed.error) errors.push(costParsed.error);
+
+    var shares = null;
+    var cost = null;
+    var avgCost = null;
+
+    if (!sharesParsed.error) {
+      shares = roundShares(sharesParsed.value);
+      if (shares <= 0) {
+        errors.push('股數必須大於 0。');
+        shares = null;
+      }
+    }
+    if (!costParsed.error) cost = costParsed.value;
+
+    // 只有三欄都說得通時，才換算每股成本。有問題的列會在預覽被標出來，不會匯入。
+    if (cells.length === 3 && !symbolError && shares != null && cost != null) {
+      avgCost = costMode === 'total' ? roundMoney(cost / shares) : roundMoney(cost);
+    }
+
+    return {
+      line: record.line,
+      ticker: ticker,
+      shares: shares,
+      cost: cost,
+      avgCost: avgCost,
+      errors: errors,
+    };
+  }
+
+  function markDuplicates(rows) {
+    var seen = {};
+    rows.forEach(function (row) {
+      if (!row.ticker || row.errors.length > 0) return;
+      if (seen[row.ticker]) {
+        row.errors.push('這個代號在檔案裡重複了，請合併成一列。');
+        row.avgCost = null;
+      } else {
+        seen[row.ticker] = true;
+      }
+    });
+  }
+
+  // costMode：'unit' 單位成本（每股），'total' 總成本（這筆一共花多少）。
+  function prepareImport(text, costMode) {
+    if (costMode !== 'unit' && costMode !== 'total') {
+      throw new Error('成本模式必須是單位成本或總成本。');
+    }
+
+    var records = parseCsvRecords(normalizeDelimiters(text == null ? '' : String(text)));
+    if (records.length === 0) {
+      return { error: '檔案是空的。請用「下載空白範本」填寫後再匯入。', rows: [] };
+    }
+
+    var body = records;
+    if (isHeaderRow(records[0].cells)) body = records.slice(1);
+    if (body.length === 0) {
+      return { error: '只有標題列，還沒有持股資料。', rows: [] };
+    }
+
+    var rows = body.map(function (record) {
+      return validateImportRow(record, costMode);
+    });
+    markDuplicates(rows);
+    return { error: null, rows: rows };
+  }
+
+  // mode 為 merge：同代號用加碼的方式相加；新代號附加在後面。
+  // mode 為 replace：只留下這次檢查通過的列。
+  function importHoldings(existing, rows, mode) {
+    if (mode !== 'merge' && mode !== 'replace') {
+      throw new Error('請選擇合併或取代。');
+    }
+
+    var incoming = rows.filter(function (row) {
+      return row && Array.isArray(row.errors) && row.errors.length === 0 &&
+        row.shares != null && row.avgCost != null;
+    });
+
+    if (mode === 'replace') {
+      return incoming.map(function (row) {
+        return createHolding(row.ticker, row.shares, row.avgCost);
+      });
+    }
+
+    var result = existing.map(function (item) {
+      return {
+        id: item.id,
+        ticker: item.ticker,
+        shares: item.shares,
+        avgCost: item.avgCost,
+      };
+    });
+
+    incoming.forEach(function (row) {
+      var index = -1;
+      for (var i = 0; i < result.length; i += 1) {
+        if (result[i].ticker === row.ticker) {
+          index = i;
+          break;
+        }
+      }
+      if (index === -1) {
+        result.push(createHolding(row.ticker, row.shares, row.avgCost));
+      } else {
+        result[index] = applyBuy(result[index], row.shares, row.avgCost);
+      }
+    });
+    return result;
+  }
+
+  return {
+    csvTemplate: csvTemplate,
+    decodeCsvBuffer: decodeCsvBuffer,
+    prepareImport: prepareImport,
+    importHoldings: importHoldings,
+    createHolding: createHolding,
+    addHolding: addHolding,
+    applyBuy: applyBuy,
+    applySell: applySell,
+    applyEdit: applyEdit,
+    positionStats: positionStats,
+    summarize: summarize,
+    normalizeTicker: normalizeTicker,
+  };
+});
