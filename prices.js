@@ -14,9 +14,10 @@
 (function () {
   'use strict';
 
-  // 免費方案大約每分鐘 8 個代號（一個代號算 1 次）。超過就分成一批一批查。
+  // 免費方案大約每分鐘 8 個代號（一個代號算 1 次）。
+  // 報價和走勢共用同一個計數，避免更新 8 檔後立刻開圖又被拒絕。
   var CHUNK_SIZE = 8;
-  var CHUNK_WAIT_MS = 62000;
+  var creditTimes = [];
 
   function sleep(ms) {
     return new Promise(function (resolve) {
@@ -60,12 +61,14 @@
       return { error: '這筆報價沒有可用的價格。' };
     }
     var percent = Number(data.percent_change);
+    var volume = Number(data.volume);
     return {
       price: price,
       name: typeof data.name === 'string' ? data.name : '',
       datetime: typeof data.datetime === 'string' ? data.datetime : '',
       isMarketOpen: typeof data.is_market_open === 'boolean' ? data.is_market_open : null,
       dayChangeRatio: Number.isFinite(percent) ? percent / 100 : null,
+      volume: Number.isFinite(volume) ? volume : null,
       error: null,
     };
   }
@@ -130,6 +133,8 @@
   }
 
   async function fetchOneQuote(ticker, apiKey) {
+    // 整批失敗後改一檔一檔查，每一檔也要算進每分鐘 8 次。
+    await waitForRoom(1);
     var url = new URL('https://api.twelvedata.com/quote');
     url.searchParams.set('symbol', ticker);
     url.searchParams.set('apikey', apiKey);
@@ -153,8 +158,26 @@
     return mapQuoteResponse(data, tickers);
   }
 
+  // 這一分鐘已經用掉的次數。滿 8 次就等到最早那次超過約 61 秒。
+  async function waitForRoom(count, onWait) {
+    while (true) {
+      var now = Date.now();
+      creditTimes = creditTimes.filter(function (stamp) { return now - stamp < 60000; });
+      if (creditTimes.length + count <= CHUNK_SIZE) {
+        var stamp = Date.now();
+        for (var i = 0; i < count; i += 1) creditTimes.push(stamp);
+        return;
+      }
+      var waitMs = 61000 - (now - creditTimes[0]);
+      if (waitMs < 250) waitMs = 250;
+      if (onWait) onWait();
+      await sleep(waitMs);
+    }
+  }
+
   // hooks.onPartial：每查完一批就先更新畫面。
-  // hooks.onWait：下一批要等滿一分鐘，避免超過免費額度。
+  // hooks.onProgress(done, total)：例如「更新中 8/22…」。
+  // hooks.onWait：這分鐘的 8 次用完，要再等約一分鐘。
   async function fetchQuotes(tickers, apiKey, hooks) {
     var cleanKey = String(apiKey || '').replace(/\s+/g, '');
     if (!cleanKey) {
@@ -168,25 +191,28 @@
     });
     if (unique.length === 0) return {};
 
-    var chunks = [];
-    for (var i = 0; i < unique.length; i += CHUNK_SIZE) {
-      chunks.push(unique.slice(i, i + CHUNK_SIZE));
-    }
+    var chunks = (typeof Portfolio !== 'undefined' && Portfolio.chunkSymbols)
+      ? Portfolio.chunkSymbols(unique, CHUNK_SIZE)
+      : [unique];
 
     var merged = {};
+    var done = 0;
+    if (hooks && hooks.onProgress) hooks.onProgress(0, unique.length);
+
     for (var c = 0; c < chunks.length; c += 1) {
-      if (c > 0) {
-        if (hooks && hooks.onWait) hooks.onWait();
-        await sleep(CHUNK_WAIT_MS);
-      }
-      var part;
+      var chunk = chunks[c];
       try {
-        part = await fetchQuoteChunk(chunks[c], cleanKey);
+        await waitForRoom(chunk.length, function () {
+          if (hooks && hooks.onWait) hooks.onWait(done, unique.length);
+        });
+        var part = await fetchQuoteChunk(chunk, cleanKey);
+        Object.assign(merged, part);
       } catch (error) {
         if (hooks && hooks.onPartial) hooks.onPartial(Object.assign({}, merged));
         throw error;
       }
-      Object.assign(merged, part);
+      done += chunk.length;
+      if (hooks && hooks.onProgress) hooks.onProgress(done, unique.length);
       if (hooks && hooks.onPartial) hooks.onPartial(Object.assign({}, merged));
     }
     return merged;
@@ -204,7 +230,7 @@
     return date.getFullYear() + '-' + month + '-' + day;
   }
 
-  async function fetchDailyHistory(ticker, apiKey, range) {
+  async function fetchDailyHistory(ticker, apiKey, range, hooks) {
     var cleanKey = String(apiKey || '').replace(/\s+/g, '');
     if (!cleanKey) {
       return { error: '請先按「設定」，貼上 Twelve Data 的免費 API 金鑰。' };
@@ -217,14 +243,31 @@
     url.searchParams.set('apikey', cleanKey);
 
     try {
+      // 走勢也算 1 次。若這一分鐘的 8 次已經用完，就等到有空位。
+      await waitForRoom(1, function () {
+        if (hooks && hooks.onWait) hooks.onWait();
+      });
       var data = await requestJson(url);
       if (data && data.status === 'error') return { error: friendlyApiMessage(data) };
 
       var values = data && Array.isArray(data.values) ? data.values : [];
       var points = values.map(function (item) {
-        return { date: item.datetime, close: Number(item.close) };
+        var date = String(item.datetime || '').slice(0, 10);
+        return {
+          date: date,
+          open: Number(item.open),
+          high: Number(item.high),
+          low: Number(item.low),
+          close: Number(item.close),
+          volume: Number(item.volume),
+        };
       }).filter(function (item) {
-        return item.date && Number.isFinite(item.close);
+        return item.date &&
+          Number.isFinite(item.open) &&
+          Number.isFinite(item.high) &&
+          Number.isFinite(item.low) &&
+          Number.isFinite(item.close) &&
+          item.high >= item.low;
       });
 
       // API 預設由新到舊，圖要由左（較早）畫到右（較近）。

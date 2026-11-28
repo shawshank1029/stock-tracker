@@ -238,6 +238,77 @@ test('空檔與只有標題會給出說明，而不是丟出例外', function ()
   assert.ok(Portfolio.prepareImport('代號,股數,成本\n', 'total').error);
 });
 
+test('成交量用億和萬表示', function () {
+  assert.strictEqual(Portfolio.formatVolume(186000000), '1.86億');
+  assert.strictEqual(Portfolio.formatVolume(100000000), '1億');
+  assert.strictEqual(Portfolio.formatVolume(22683900), '2,268萬');
+  assert.strictEqual(Portfolio.formatVolume(10000), '1萬');
+  assert.strictEqual(Portfolio.formatVolume(9999), '9,999');
+  assert.strictEqual(Portfolio.formatVolume(-1), '—');
+});
+
+test('點欄位可以排序，沒有股價的排在最後，而且不改原本的陣列', function () {
+  var apple = Portfolio.createHolding('AAPL', 10, 100);
+  var msft = Portfolio.createHolding('MSFT', 2, 50);
+  var nvda = Portfolio.createHolding('NVDA', 1, 500);
+  var holdings = [msft, nvda, apple];
+  var quotes = {
+    AAPL: { price: 110, volume: 200 },
+    MSFT: { price: 40, volume: 50 },
+  };
+  var byTicker = Portfolio.sortHoldings(holdings, quotes, { key: 'ticker', dir: 'asc' });
+  assert.deepStrictEqual(byTicker.map(function (item) { return item.ticker; }), ['AAPL', 'MSFT', 'NVDA']);
+  var byTickerDesc = Portfolio.sortHoldings(holdings, quotes, { key: 'ticker', dir: 'desc' });
+  assert.deepStrictEqual(byTickerDesc.map(function (item) { return item.ticker; }), ['NVDA', 'MSFT', 'AAPL']);
+  var byPrice = Portfolio.sortHoldings(holdings, quotes, { key: 'price', dir: 'asc' });
+  assert.deepStrictEqual(byPrice.map(function (item) { return item.ticker; }), ['MSFT', 'AAPL', 'NVDA']);
+  var byMarketDesc = Portfolio.sortHoldings(holdings, quotes, { key: 'market', dir: 'desc' });
+  assert.strictEqual(byMarketDesc[0].ticker, 'AAPL');
+  assert.strictEqual(holdings[0].ticker, 'MSFT');
+  assert.strictEqual(Portfolio.sortHoldings(holdings, quotes, { key: '', dir: 'asc' }).length, 3);
+});
+
+test('市值不到 2% 的切片合併成其他', function () {
+  assert.strictEqual(Portfolio.PIE_OTHER_THRESHOLD, 0.02);
+  var holdings = [
+    Portfolio.createHolding('AAPL', 98, 1),
+    Portfolio.createHolding('MSFT', 1, 1),
+    Portfolio.createHolding('NVDA', 1, 1),
+  ];
+  var slices = Portfolio.pieSlices(holdings, function () { return 1; });
+  assert.strictEqual(slices.length, 2);
+  assert.strictEqual(slices[0].label, 'AAPL');
+  assert.strictEqual(slices[1].label, '其他');
+  assert.ok(Math.abs(slices[1].ratio - 0.02) < 1e-12);
+
+  var even = Portfolio.pieSlices([
+    Portfolio.createHolding('AAPL', 50, 1),
+    Portfolio.createHolding('MSFT', 50, 1),
+  ], function () { return 1; });
+  assert.deepStrictEqual(even.map(function (item) { return item.label; }), ['AAPL', 'MSFT']);
+
+  var none = Portfolio.pieSlices([Portfolio.createHolding('AAPL', 10, 100)], function () { return null; });
+  assert.strictEqual(none.length, 0);
+});
+
+test('22 檔會切成 8、8、6，進度文字是更新中 8/22', function () {
+  var symbols = [];
+  for (var i = 0; i < 22; i += 1) symbols.push('S' + i);
+  var chunks = Portfolio.chunkSymbols(symbols, 8);
+  assert.deepStrictEqual(chunks.map(function (chunk) { return chunk.length; }), [8, 8, 6]);
+  assert.strictEqual(Portfolio.refreshProgressText(8, 22), '更新中 8/22…');
+  assert.strictEqual(Portfolio.refreshProgressText(0, 22), '更新中 0/22…');
+});
+
+test('歷史股價快取只在同一天有效', function () {
+  var today = Portfolio.todayKey(new Date(2026, 10, 28));
+  assert.strictEqual(today, '2026-11-28');
+  assert.strictEqual(Portfolio.historyCacheHit({ day: '2026-11-28', points: [{ date: '2026-11-27' }] }, today), true);
+  assert.strictEqual(Portfolio.historyCacheHit({ day: '2026-11-27', points: [{ date: '2026-11-27' }] }, today), false);
+  assert.strictEqual(Portfolio.historyCacheHit({ day: '2026-11-28', points: [] }, today), false);
+  assert.strictEqual(Portfolio.historyCacheHit(null, today), false);
+});
+
 console.log('');
 console.log('通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
 if (failed > 0) process.exit(1);
