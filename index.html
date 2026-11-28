@@ -59,24 +59,64 @@
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
 
+    <section class="market-layout" aria-label="市值占比與大盤">
+      <section class="panel pie-panel">
+        <h2>市值占比</h2>
+        <p id="pie-note" class="hint">有股價之後，這裡會顯示每一檔佔總市值的比例。</p>
+        <div class="pie-box">
+          <canvas id="pie-chart" aria-label="持股市值圓餅圖"></canvas>
+        </div>
+      </section>
+      <section class="panel index-panel">
+        <div class="chart-head">
+          <h2>大盤指數</h2>
+          <div class="index-tabs" role="tablist">
+            <button type="button" class="btn small is-active" data-index="FOREXCOM:DJI" role="tab" aria-selected="true">道瓊</button>
+            <button type="button" class="btn small" data-index="PEPPERSTONE:NAS100" role="tab" aria-selected="false">那斯達克</button>
+            <button type="button" class="btn small" data-index="FOREXCOM:SPXUSD" role="tab" aria-selected="false">標普 500</button>
+            <button type="button" class="btn small" data-index="CAPITALCOM:VIX" role="tab" aria-selected="false">VIX</button>
+          </div>
+        </div>
+        <div id="index-widget" class="index-widget"></div>
+        <p class="hint">大盤圖由 TradingView 提供，不使用 Twelve Data，也不扣你的 API 次數。交易所的指數代號（TVC:DJI、NASDAQ:IXIC、SP:SPX、CBOE:VIX）在免費嵌入圖裡會被鎖住，所以這裡改用看得到圖的 CFD：道瓊 FOREXCOM:DJI、那斯達克 100 PEPPERSTONE:NAS100（不是綜合指數）、標普 500 FOREXCOM:SPXUSD、VIX CAPITALCOM:VIX。</p>
+      </section>
+    </section>
+
     <div class="section-head">
       <h2>持股<span id="holdings-count"></span></h2>
     </div>
-    <p id="holdings-hint" class="hint">點任一列可以看那一檔的歷史股價。加碼、減碼、編輯、刪除不會離開這個頁面。</p>
+    <p id="holdings-hint" class="hint">點欄位名稱可以排序（再點一次換方向）。點任一列可以看那一檔的歷史股價。</p>
+    <div id="sort-bar" class="sort-bar" hidden>
+      <label for="sort-key">排序</label>
+      <select id="sort-key">
+        <option value="">原本的順序</option>
+        <option value="ticker">代號</option>
+        <option value="shares">股數</option>
+        <option value="avgCost">每股成本</option>
+        <option value="price">現價</option>
+        <option value="volume">當日成交量</option>
+        <option value="market">市值</option>
+        <option value="cost">總成本</option>
+        <option value="pl">損益</option>
+        <option value="plPct">損益%</option>
+      </select>
+      <button type="button" class="btn small" id="sort-flip">由小到大</button>
+    </div>
 
     <div class="table-wrap">
       <table id="holdings-table" hidden>
         <caption class="visually-hidden">持股明細</caption>
         <thead>
           <tr>
-            <th scope="col">代號</th>
-            <th scope="col">股數</th>
-            <th scope="col" title="每股平均成本">每股成本</th>
-            <th scope="col">現價</th>
-            <th scope="col">市值</th>
-            <th scope="col">總成本</th>
-            <th scope="col">損益</th>
-            <th scope="col">損益%</th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="ticker">代號<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="shares">股數<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none" title="每股平均成本"><button type="button" class="sort-btn" data-sort="avgCost">每股成本<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="price">現價<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="volume">當日成交量<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="market">市值<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="cost">總成本<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="pl">損益<span class="arrow" aria-hidden="true"></span></button></th>
+            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="plPct">損益%<span class="arrow" aria-hidden="true"></span></button></th>
             <th scope="col">操作</th>
           </tr>
         </thead>
@@ -91,16 +131,20 @@
           <h2 id="chart-title">歷史股價</h2>
           <p id="chart-sub" class="hint"></p>
         </div>
-        <div class="range-buttons">
-          <button type="button" class="btn small" data-range="1m" aria-pressed="false">1個月</button>
-          <button type="button" class="btn small" data-range="6m" aria-pressed="false">6個月</button>
-          <button type="button" class="btn small is-active" data-range="1y" aria-pressed="true">1年</button>
+        <div class="chart-controls">
+          <div class="style-buttons">
+            <button type="button" class="btn small is-active" data-style="line" aria-pressed="true">折線</button>
+            <button type="button" class="btn small" data-style="candle" aria-pressed="false">K線</button>
+          </div>
+          <div class="range-buttons">
+            <button type="button" class="btn small" data-range="1m" aria-pressed="false">1個月</button>
+            <button type="button" class="btn small" data-range="6m" aria-pressed="false">6個月</button>
+            <button type="button" class="btn small is-active" data-range="1y" aria-pressed="true">1年</button>
+          </div>
         </div>
       </div>
       <p id="chart-message" class="hint" role="status"></p>
-      <div class="chart-box">
-        <canvas id="price-chart" role="img" aria-label="歷史股價走勢圖"></canvas>
-      </div>
+      <div id="price-chart" class="chart-box" role="img" aria-label="歷史股價走勢圖"></div>
     </section>
   </main>
 
@@ -261,13 +305,15 @@
 
   <!--
     腳本順序不要對調：
-    1. Chart.js 套件（畫圖）
-    2. portfolio.js 計算
-    3. prices.js 查股價
-    4. chart-view.js 把價格畫出來
-    5. app.js 把按鈕和畫面接起來
+    1. Chart.js：市值圓餅圖
+    2. Lightweight Charts：個股折線、K 線、成交量
+    3. portfolio.js 計算
+    4. prices.js 查股價
+    5. chart-view.js 把價格畫出來
+    6. app.js 把按鈕和畫面接起來
   -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
   <script src="portfolio.js"></script>
   <script src="prices.js"></script>
   <script src="chart-view.js"></script>

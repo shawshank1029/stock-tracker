@@ -3,22 +3,32 @@
  * 把按鈕、表格、對話框和 localStorage 接起來。
  * 股數與均價的算法在 portfolio.js，上網查價格在 prices.js。
  *
- * 存在瀏覽器裡的只有兩樣東西：
+ * 存在瀏覽器裡的東西：
  *   stock-tracker.holdings  持股清單
- *   stock-tracker.settings  金鑰與漲跌顏色
- * 股價不另外存，每次打開頁面會重新查。
+ *   stock-tracker.settings  金鑰、漲跌顏色、折線或 K 線
+ *   stock-tracker.quotes    上次查到的股價（打開頁面先顯示）
+ *   stock-tracker.history   今天查過的走勢，同一天不重查
+ *   stock-tracker.sort      上次用哪個欄位排序
+ *   stock-tracker.index     上次看的大盤代號
  */
 (function () {
   'use strict';
 
   var HOLDINGS_KEY = 'stock-tracker.holdings';
   var SETTINGS_KEY = 'stock-tracker.settings';
+  var QUOTES_KEY = 'stock-tracker.quotes';
+  var HISTORY_KEY = 'stock-tracker.history';
+  var SORT_KEY = 'stock-tracker.sort';
+  var INDEX_KEY = 'stock-tracker.index';
 
   var state = {
     holdings: [],
-    settings: { apiKey: '', colorMode: 'us' },
+    settings: { apiKey: '', colorMode: 'us', chartStyle: 'line' },
     quotes: {},
-    historyCache: {},
+    historyStore: {},
+    sort: { key: '', dir: 'asc' },
+    indexSymbol: 'FOREXCOM:DJI',
+    chartPoints: null,
     selectedId: null,
     range: '1y',
     loadingPrices: false,
@@ -141,7 +151,7 @@
   }
 
   function loadSettings() {
-    var defaults = { apiKey: '', colorMode: 'us' };
+    var defaults = { apiKey: '', colorMode: 'us', chartStyle: 'line' };
     var raw = storageGet(SETTINGS_KEY);
     if (!raw) return defaults;
     try {
@@ -149,6 +159,7 @@
       return {
         apiKey: typeof data.apiKey === 'string' ? data.apiKey : '',
         colorMode: data.colorMode === 'tw' ? 'tw' : 'us',
+        chartStyle: data.chartStyle === 'candle' ? 'candle' : 'line',
       };
     } catch (error) {
       return defaults;
@@ -163,6 +174,112 @@
   function persistSettings() {
     var ok = storageSet(SETTINGS_KEY, JSON.stringify(state.settings, null, 2));
     if (!ok) setStatus('瀏覽器沒有把設定存下來（可能是無痕模式）。');
+  }
+
+  function loadQuotes() {
+    var raw = storageGet(QUOTES_KEY);
+    if (!raw) return {};
+    try {
+      var data = JSON.parse(raw);
+      var quotes = {};
+      if (!data || typeof data !== 'object') return quotes;
+      Object.keys(data).forEach(function (ticker) {
+        var item = data[ticker];
+        var price = item && Number(item.price);
+        if (!Number.isFinite(price)) return;
+        quotes[ticker] = {
+          price: price,
+          name: typeof item.name === 'string' ? item.name : '',
+          datetime: typeof item.datetime === 'string' ? item.datetime : '',
+          isMarketOpen: typeof item.isMarketOpen === 'boolean' ? item.isMarketOpen : null,
+          dayChangeRatio: Number.isFinite(Number(item.dayChangeRatio)) ? Number(item.dayChangeRatio) : null,
+          volume: Number.isFinite(Number(item.volume)) ? Number(item.volume) : null,
+          error: null,
+        };
+      });
+      return quotes;
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function persistQuotes() {
+    var saved = {};
+    Object.keys(state.quotes).forEach(function (ticker) {
+      var quote = state.quotes[ticker];
+      if (!quote || quote.error || !Number.isFinite(quote.price)) return;
+      saved[ticker] = {
+        price: quote.price,
+        name: quote.name || '',
+        datetime: quote.datetime || '',
+        isMarketOpen: quote.isMarketOpen,
+        dayChangeRatio: quote.dayChangeRatio,
+        volume: quote.volume,
+      };
+    });
+    storageSet(QUOTES_KEY, JSON.stringify(saved));
+  }
+
+  function forgetQuote(ticker) {
+    delete state.quotes[ticker];
+    persistQuotes();
+  }
+
+  function loadHistoryStore() {
+    var raw = storageGet(HISTORY_KEY);
+    if (!raw) return {};
+    try {
+      var data = JSON.parse(raw);
+      return data && typeof data === 'object' ? data : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function historyKey(ticker, range) {
+    return ticker + '|' + range;
+  }
+
+  function readHistory(ticker, range) {
+    var today = Portfolio.todayKey(new Date());
+    var entry = state.historyStore[historyKey(ticker, range)];
+    if (!Portfolio.historyCacheHit(entry, today)) return null;
+    return entry.points;
+  }
+
+  function writeHistory(ticker, range, points) {
+    var today = Portfolio.todayKey(new Date());
+    state.historyStore[historyKey(ticker, range)] = { day: today, points: points };
+    Object.keys(state.historyStore).forEach(function (key) {
+      if (!Portfolio.historyCacheHit(state.historyStore[key], today)) delete state.historyStore[key];
+    });
+    storageSet(HISTORY_KEY, JSON.stringify(state.historyStore));
+  }
+
+  function loadSort() {
+    var raw = storageGet(SORT_KEY);
+    if (!raw) return { key: '', dir: 'asc' };
+    try {
+      var data = JSON.parse(raw);
+      var allowed = {
+        ticker: true, shares: true, avgCost: true, price: true, volume: true,
+        market: true, cost: true, pl: true, plPct: true,
+      };
+      return {
+        key: data && allowed[data.key] ? data.key : '',
+        dir: data && data.dir === 'desc' ? 'desc' : 'asc',
+      };
+    } catch (error) {
+      return { key: '', dir: 'asc' };
+    }
+  }
+
+  function persistSort() {
+    storageSet(SORT_KEY, JSON.stringify(state.sort));
+  }
+
+  function visibleHoldings() {
+    return Portfolio.sortHoldings(state.holdings, state.quotes, state.sort);
   }
 
   function applyTheme() {
@@ -267,6 +384,7 @@
     tr.appendChild(cell('股數', formatShares(holding.shares)));
     tr.appendChild(cell('每股成本', formatMoney(holding.avgCost)));
     tr.appendChild(priceCell(quote));
+    tr.appendChild(cell('當日成交量', quote && Number.isFinite(quote.volume) ? Portfolio.formatVolume(quote.volume) : '—'));
     tr.appendChild(moneyCell('市值', stats.market));
     tr.appendChild(cell('總成本', formatMoney(stats.cost)));
     tr.appendChild(plCell('損益', stats.pl, false));
@@ -345,14 +463,16 @@
   function renderHoldings() {
     var body = byId('holdings-body');
     body.replaceChildren();
-    state.holdings.forEach(function (holding) {
+    visibleHoldings().forEach(function (holding) {
       body.appendChild(renderHoldingRow(holding));
     });
+    renderSortIndicators();
 
     var empty = state.holdings.length === 0;
     byId('holdings-table').hidden = empty;
     byId('empty-state').hidden = !empty;
     byId('holdings-hint').hidden = empty;
+    byId('sort-bar').hidden = empty;
     byId('holdings-count').textContent = empty ? '' : '（' + state.holdings.length + '）';
     byId('holdings-table').setAttribute('aria-busy', state.loadingPrices ? 'true' : 'false');
   }
@@ -371,12 +491,79 @@
     });
   }
 
+  function renderStyleButtons() {
+    document.querySelectorAll('[data-style]').forEach(function (button) {
+      var on = button.dataset.style === state.settings.chartStyle;
+      button.classList.toggle('is-active', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function renderSortIndicators() {
+    var key = state.sort.key;
+    var dir = state.sort.dir === 'desc' ? 'desc' : 'asc';
+    document.querySelectorAll('.sort-btn').forEach(function (button) {
+      var on = button.dataset.sort === key;
+      var arrow = button.querySelector('.arrow');
+      if (arrow) arrow.textContent = on ? (dir === 'asc' ? '▲' : '▼') : '';
+      var cellHeader = button.closest('th');
+      if (cellHeader) {
+        cellHeader.setAttribute('aria-sort', on ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+      }
+    });
+    var select = byId('sort-key');
+    select.value = key || '';
+    byId('sort-flip').textContent = dir === 'desc' ? '由大到小' : '由小到大';
+    byId('sort-flip').disabled = !key;
+  }
+
+  function applySort(key) {
+    if (!key) {
+      state.sort = { key: '', dir: 'asc' };
+    } else if (state.sort.key === key) {
+      state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+      state.sort = { key: key, dir: 'asc' };
+    }
+    persistSort();
+    renderHoldings();
+  }
+
+  function themeColors() {
+    var style = getComputedStyle(document.body);
+    return {
+      up: style.getPropertyValue('--up').trim() || '#0b7a43',
+      down: style.getPropertyValue('--down').trim() || '#c62828',
+    };
+  }
+
+  function renderPie() {
+    var slices = Portfolio.pieSlices(state.holdings, priceOf);
+    var note = byId('pie-note');
+    if (!slices.length) {
+      ChartView.clearPie();
+      note.hidden = false;
+      note.textContent = state.holdings.length
+        ? '有股價之後，這裡會顯示每一檔佔總市值的比例。'
+        : '加入持股並更新股價後，這裡會顯示市值占比。';
+      return;
+    }
+    var ok = ChartView.renderPie(byId('pie-chart'), slices);
+    note.hidden = ok;
+    if (!ok) note.textContent = '圓餅圖沒有載入。請檢查網路後重新整理。';
+  }
+
   function render() {
     applyTheme();
     renderSummary();
     renderHoldings();
     renderRefreshButton();
     renderRangeButtons();
+    renderStyleButtons();
+    renderPie();
+    if (state.chartPoints && state.selectedId && !byId('chart-panel').hidden) {
+      drawChart(state.chartPoints);
+    }
   }
 
   function replaceHolding(next) {
@@ -401,21 +588,26 @@
 
     state.loadingPrices = true;
     renderRefreshButton();
-    setStatus('正在更新股價…');
+    setStatus(Portfolio.refreshProgressText(0, list.length));
     try {
       // async：這一段會等待網路，等待時頁面仍然可以操作其他按鈕。
       var quotes = await Prices.fetchQuotes(list, state.settings.apiKey, {
-        onWait: function () {
-          setStatus('免費方案每分鐘大約只能查 8 檔。請再等約一分鐘，剩下的會自動更新。');
+        onProgress: function (done, total) {
+          setStatus(Portfolio.refreshProgressText(done, total));
+        },
+        onWait: function (done, total) {
+          setStatus(Portfolio.refreshProgressText(done, total) + '免費方案每分鐘約 8 檔，稍候再繼續。');
         },
         onPartial: function (partial) {
           state.quotes = Object.assign({}, state.quotes, partial);
+          persistQuotes();
           renderSummary();
           renderHoldings();
+          renderPie();
         },
       });
       state.quotes = Object.assign({}, state.quotes, quotes);
-      state.historyCache = {};
+      persistQuotes();
       setStatus(Prices.summarizeQuoteResult(state.quotes, list));
       if (state.selectedId) showChart();
     } catch (error) {
@@ -425,20 +617,29 @@
       renderRefreshButton();
       renderSummary();
       renderHoldings();
+      renderPie();
     }
   }
 
   function drawChart(points) {
-    var ok = ChartView.render(byId('price-chart'), points);
+    state.chartPoints = points;
+    var colors = themeColors();
+    var ok = ChartView.render(byId('price-chart'), points, {
+      style: state.settings.chartStyle,
+      upColor: colors.up,
+      downColor: colors.down,
+    });
     if (!ok) {
       byId('chart-message').textContent = '圖表套件沒有載入。請檢查網路後重新整理。';
       return;
     }
-    byId('chart-message').textContent = '共 ' + points.length + ' 個交易日的收盤價。';
+    var kind = state.settings.chartStyle === 'candle' ? 'K 線' : '收盤價';
+    byId('chart-message').textContent = '共 ' + points.length + ' 個交易日的' + kind + '。下方長條是每日成交量。';
   }
 
   async function showChart() {
     var token = ++chartToken;
+    var holdingRange = state.range;
     var holding = findHolding(state.selectedId);
     var panel = byId('chart-panel');
     if (!holding) {
@@ -454,32 +655,40 @@
     byId('chart-sub').textContent = quote && quote.name ? quote.name : '每日收盤價';
     byId('price-chart').setAttribute('aria-label', holding.ticker + ' 的歷史收盤價');
 
-    var cacheKey = holding.ticker + '|' + state.range;
-    if (state.historyCache[cacheKey]) {
-      drawChart(state.historyCache[cacheKey]);
+    renderStyleButtons();
+    var cached = readHistory(holding.ticker, state.range);
+    if (cached) {
+      drawChart(cached);
       return;
     }
 
     byId('chart-message').textContent = '正在載入走勢…';
     ChartView.clear();
+    state.chartPoints = null;
     if (!state.settings.apiKey) {
       byId('chart-message').textContent = '要看走勢，請先到「設定」貼上 API 金鑰。';
       return;
     }
 
-    var result = await Prices.fetchDailyHistory(holding.ticker, state.settings.apiKey, state.range);
-    if (token !== chartToken || state.selectedId !== holding.id) return;
+    var result = await Prices.fetchDailyHistory(holding.ticker, state.settings.apiKey, state.range, {
+      onWait: function () {
+        if (token !== chartToken) return;
+        byId('chart-message').textContent = '這分鐘的免費查詢次數用完了，走勢會稍候再載入。';
+      },
+    });
+    if (token !== chartToken || state.selectedId !== holding.id || state.range !== holdingRange) return;
     if (result.error) {
       byId('chart-message').textContent = result.error;
       return;
     }
-    state.historyCache[cacheKey] = result.points;
+    writeHistory(holding.ticker, state.range, result.points);
     drawChart(result.points);
   }
 
   function hideChart() {
     chartToken += 1;
     state.selectedId = null;
+    state.chartPoints = null;
     byId('chart-panel').hidden = true;
     ChartView.clear();
     byId('chart-message').textContent = '';
@@ -562,7 +771,7 @@
     var ok = await askConfirm('確定刪除 ' + holding.ticker + '？刪掉後只能再自己新增，這個網站沒有雲端備份。');
     if (!ok) return;
     state.holdings = state.holdings.filter(function (item) { return item.id !== id; });
-    delete state.quotes[holding.ticker];
+    forgetQuote(holding.ticker);
     if (state.selectedId === id) hideChart();
     persistHoldings();
     render();
@@ -741,7 +950,7 @@
       }
       if (preview.removed) {
         state.holdings = state.holdings.filter(function (item) { return item.id !== holding.id; });
-        delete state.quotes[holding.ticker];
+        forgetQuote(holding.ticker);
         if (state.selectedId === holding.id) hideChart();
         setStatus('已賣出全部 ' + holding.ticker + '，並從清單移除。');
       } else {
@@ -859,12 +1068,45 @@
       }
     });
 
+    byId('holdings-table').querySelector('thead').addEventListener('click', function (event) {
+      var button = event.target.closest('[data-sort]');
+      if (!button) return;
+      applySort(button.dataset.sort);
+    });
+    byId('sort-key').addEventListener('change', function () {
+      var key = byId('sort-key').value;
+      state.sort = { key: key, dir: 'asc' };
+      persistSort();
+      renderHoldings();
+    });
+    byId('sort-flip').addEventListener('click', function () {
+      if (!state.sort.key) return;
+      state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
+      persistSort();
+      renderHoldings();
+    });
+
+    document.querySelector('.style-buttons').addEventListener('click', function (event) {
+      var button = event.target.closest('[data-style]');
+      if (!button) return;
+      state.settings.chartStyle = button.dataset.style === 'candle' ? 'candle' : 'line';
+      persistSettings();
+      renderStyleButtons();
+      if (state.chartPoints) drawChart(state.chartPoints);
+    });
+
     document.querySelector('.range-buttons').addEventListener('click', function (event) {
       var button = event.target.closest('[data-range]');
       if (!button) return;
       state.range = button.dataset.range;
       renderRangeButtons();
       showChart();
+    });
+
+    document.querySelector('.index-tabs').addEventListener('click', function (event) {
+      var button = event.target.closest('[data-index]');
+      if (!button) return;
+      setIndex(button.dataset.index);
     });
 
     byId('settings-open').addEventListener('click', openSettings);
@@ -895,13 +1137,79 @@
     });
   }
 
+  // TradingView 的嵌入圖不走 Twelve Data，所以不會扣 API 次數。
+  // 換頁籤時整個小工具要重做，因為它的 script 只在插入時讀一次設定。
+  function mountIndex(symbol) {
+    var host = byId('index-widget');
+    host.replaceChildren();
+    var container = document.createElement('div');
+    container.className = 'tradingview-widget-container';
+    container.style.width = '100%';
+    container.style.height = '100%';
+    var widget = document.createElement('div');
+    widget.className = 'tradingview-widget-container__widget';
+    widget.style.width = '100%';
+    widget.style.height = '100%';
+    container.appendChild(widget);
+    var script = document.createElement('script');
+    script.type = 'text/javascript';
+    script.async = true;
+    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+    script.textContent = JSON.stringify({
+      autosize: true,
+      symbol: symbol,
+      interval: 'D',
+      timezone: 'America/New_York',
+      theme: 'light',
+      style: '1',
+      locale: 'zh_TW',
+      allow_symbol_change: false,
+      hide_top_toolbar: false,
+      hide_legend: false,
+      save_image: false,
+      calendar: false,
+      hide_volume: true,
+      support_host: 'https://www.tradingview.com',
+    });
+    container.appendChild(script);
+    host.appendChild(container);
+  }
+
+  function setIndex(symbol) {
+    // 這些是免費嵌入圖實際畫得出來的 CFD。交易所原代號會顯示「僅在 TradingView 上可用」。
+    var allowed = {
+      'FOREXCOM:DJI': true,
+      'PEPPERSTONE:NAS100': true,
+      'FOREXCOM:SPXUSD': true,
+      'CAPITALCOM:VIX': true,
+    };
+    if (!allowed[symbol]) symbol = 'FOREXCOM:DJI';
+    state.indexSymbol = symbol;
+    storageSet(INDEX_KEY, symbol);
+    document.querySelectorAll('[data-index]').forEach(function (item) {
+      var on = item.dataset.index === symbol;
+      item.classList.toggle('is-active', on);
+      item.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    mountIndex(symbol);
+  }
+
   function init() {
     state.holdings = loadHoldings();
     state.settings = loadSettings();
+    state.quotes = loadQuotes();
+    state.historyStore = loadHistoryStore();
+    state.sort = loadSort();
+    var savedIndex = storageGet(INDEX_KEY);
+    if (savedIndex) state.indexSymbol = savedIndex;
     applyTheme();
     bindEvents();
     render();
-    if (state.holdings.length > 0) refreshPrices();
+    setIndex(state.indexSymbol);
+    if (state.holdings.length > 0 && state.settings.apiKey) refreshPrices();
+    else if (state.holdings.length > 0 && Object.keys(state.quotes).length > 0) {
+      setStatus('目前顯示上次存下的股價。');
+    }
   }
 
   init();

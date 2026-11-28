@@ -450,6 +450,130 @@
     return result;
   }
 
+  // 市值占比小於這個比例的切片，會合併成「其他」。約 2%。
+  var PIE_OTHER_THRESHOLD = 0.02;
+
+  // 1 億 = 100,000,000，1 萬 = 10,000。例如 186,000,000 → 1.86億，22,683,900 → 2,268萬。
+  function formatVolume(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return '—';
+    if (n >= 100000000) {
+      var yi = (n / 100000000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+      return yi + '億';
+    }
+    if (n >= 10000) {
+      var wan = Math.round(n / 10000);
+      return new Intl.NumberFormat('zh-TW').format(wan) + '萬';
+    }
+    return new Intl.NumberFormat('zh-TW').format(Math.round(n));
+  }
+
+  function quotePrice(quotes, ticker) {
+    var quote = quotes && quotes[ticker];
+    if (!quote || quote.error || !Number.isFinite(quote.price)) return null;
+    return quote.price;
+  }
+
+  function sortValue(holding, quotes, key) {
+    var quote = quotes && quotes[holding.ticker];
+    var price = quotePrice(quotes, holding.ticker);
+    var stats = positionStats(holding, price);
+    if (key === 'ticker') return holding.ticker;
+    if (key === 'shares') return holding.shares;
+    if (key === 'avgCost') return holding.avgCost;
+    if (key === 'price') return price;
+    if (key === 'volume') {
+      return quote && Number.isFinite(quote.volume) ? quote.volume : null;
+    }
+    if (key === 'market') return stats.market;
+    if (key === 'cost') return stats.cost;
+    if (key === 'pl') return stats.pl;
+    if (key === 'plPct') return stats.plPct;
+    return null;
+  }
+
+  // 沒有數字的列一律排在最後，不管升冪或降冪，避免「尚未更新」插到中間。
+  function sortHoldings(holdings, quotes, sort) {
+    var key = sort && sort.key;
+    var allowed = {
+      ticker: true, shares: true, avgCost: true, price: true, volume: true,
+      market: true, cost: true, pl: true, plPct: true,
+    };
+    if (!allowed[key]) return holdings.slice();
+    var dir = sort.dir === 'desc' ? -1 : 1;
+    var copy = holdings.slice();
+    copy.sort(function (a, b) {
+      var av = sortValue(a, quotes, key);
+      var bv = sortValue(b, quotes, key);
+      var aMissing = av == null || av === '';
+      var bMissing = bv == null || bv === '';
+      if (aMissing && bMissing) return 0;
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+      if (typeof av === 'string' || typeof bv === 'string') {
+        return String(av).localeCompare(String(bv), 'en') * dir;
+      }
+      if (av === bv) return 0;
+      return av < bv ? -dir : dir;
+    });
+    return copy;
+  }
+
+  // 依市值切圓餅。太小的切片合併成「其他」。
+  function pieSlices(holdings, priceOf) {
+    var rows = [];
+    var total = 0;
+    holdings.forEach(function (holding) {
+      var price = priceOf(holding.ticker);
+      if (price == null || !Number.isFinite(price)) return;
+      var value = holding.shares * price;
+      if (!(value > 0)) return;
+      total += value;
+      rows.push({ label: holding.ticker, value: value });
+    });
+    if (!(total > 0)) return [];
+
+    var main = [];
+    var otherValue = 0;
+    rows.forEach(function (row) {
+      var ratio = row.value / total;
+      if (ratio < PIE_OTHER_THRESHOLD) otherValue += row.value;
+      else main.push({ label: row.label, value: row.value, ratio: ratio });
+    });
+    main.sort(function (a, b) { return b.value - a.value; });
+    if (otherValue > 0) {
+      main.push({ label: '其他', value: otherValue, ratio: otherValue / total });
+    }
+    return main;
+  }
+
+  // 免費方案每分鐘約 8 個代號，所以把清單切成一批一批。
+  function chunkSymbols(symbols, size) {
+    var sizeN = size > 0 ? Math.floor(size) : 8;
+    var chunks = [];
+    var list = symbols || [];
+    for (var i = 0; i < list.length; i += sizeN) {
+      chunks.push(list.slice(i, i + sizeN));
+    }
+    return chunks;
+  }
+
+  function refreshProgressText(done, total) {
+    return '更新中 ' + done + '/' + total + '…';
+  }
+
+  function todayKey(date) {
+    var y = date.getFullYear();
+    var m = String(date.getMonth() + 1).padStart(2, '0');
+    var d = String(date.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  // 歷史股價同一天只查一次。day 是今天才算命中。
+  function historyCacheHit(entry, today) {
+    return !!(entry && entry.day === today && Array.isArray(entry.points) && entry.points.length > 0);
+  }
+
   return {
     csvTemplate: csvTemplate,
     decodeCsvBuffer: decodeCsvBuffer,
@@ -463,5 +587,13 @@
     positionStats: positionStats,
     summarize: summarize,
     normalizeTicker: normalizeTicker,
+    PIE_OTHER_THRESHOLD: PIE_OTHER_THRESHOLD,
+    formatVolume: formatVolume,
+    sortHoldings: sortHoldings,
+    pieSlices: pieSlices,
+    chunkSymbols: chunkSymbols,
+    refreshProgressText: refreshProgressText,
+    todayKey: todayKey,
+    historyCacheHit: historyCacheHit,
   };
 });

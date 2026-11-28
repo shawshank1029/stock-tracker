@@ -181,9 +181,78 @@ main { padding: 22px 0 48px; }
 
 .table-wrap { overflow-x: auto; }
 
+.sort-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sort-btn .arrow {
+  display: inline-block;
+  min-width: 0.9em;
+  margin-left: 2px;
+}
+
+.sort-bar {
+  display: none;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.sort-bar select {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.market-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 18px;
+  align-items: start;
+}
+
+.pie-panel,
+.index-panel { padding: 16px; }
+
+.pie-panel h2,
+.index-panel h2 { margin: 0; }
+
+.pie-box { height: 280px; margin-top: 8px; }
+
+.index-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.index-widget { height: 460px; width: 100%; margin-top: 8px; }
+
+.tradingview-widget-container,
+.tradingview-widget-container__widget { height: 100%; width: 100%; }
+
+.index-widget iframe {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.style-buttons { display: flex; gap: 8px; }
+
 #holdings-table {
   width: 100%;
-  min-width: 880px;
+  min-width: 1080px;
   border-collapse: collapse;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -269,7 +338,9 @@ td.actions .btn { margin: 0 4px 4px 0; }
 
 .range-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 
-.range-buttons .btn.is-active {
+.range-buttons .btn.is-active,
+.style-buttons .btn.is-active,
+.index-tabs .btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
   color: #f7f3ea;
@@ -395,12 +466,16 @@ a { color: #1d4e89; }
 
 @media (max-width: 800px) {
   .summary { grid-template-columns: 1fr 1fr; }
+  .market-layout { grid-template-columns: 1fr; }
+  .index-widget { height: 380px; }
   h1 { font-size: 1.7rem; }
   .figure { font-size: 1.25rem; }
 }
 
 @media (max-width: 720px) {
   .wrap { width: min(1120px, calc(100% - 20px)); }
+
+  .sort-bar { display: flex; }
 
   #holdings-table { min-width: 0; }
 
