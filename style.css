@@ -887,9 +887,14 @@ a { color: #1d4e89; }
     width: 100%;
   }
 
-  .drive-actions { display: grid; grid-template-columns: 1fr; }
+  .drive-actions,
+  .dialog-actions,
+  .share-result-actions { display: grid; grid-template-columns: 1fr; }
 
-  .drive-actions .btn { width: 100%; }
+  .drive-actions .btn,
+  .dialog-actions .btn,
+  .share-result-actions .btn,
+  .migrate-banner .btn { width: 100%; min-height: 44px; }
 }
 
 html.share-pending #holder-row,
@@ -898,16 +903,51 @@ html.share-pending #csv-panel,
 html.share-pending #add-open,
 html.share-pending #template-btn,
 html.share-pending #import-btn,
+html.share-pending #settings-open,
+html.share-pending #migrate-banner,
 body.share-view #holder-row,
 body.share-view #drive-panel,
 body.share-view #csv-panel,
 body.share-view #add-open,
 body.share-view #template-btn,
 body.share-view #import-btn,
+body.share-view #settings-open,
+body.share-view #migrate-banner,
+body.share-view .chart-controls,
 body.share-view .col-actions,
 body.share-view td.actions {
   display: none !important;
 }
+
+.migrate-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  background: #fff6ea;
+  border: 1px solid #efd3b0;
+  border-radius: 16px;
+}
+
+.migrate-banner p { margin: 0; }
+
+.migrate-banner .btn { min-height: 44px; }
+
+.share-result { margin: 12px 0 4px; }
+
+.share-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.share-result-actions .btn { min-height: 44px; }
+
+#migrate-password { font-size: 16px; }
 
 .share-banner {
   display: flex;

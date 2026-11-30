@@ -10,9 +10,14 @@
  */
 var GOOGLE_CLIENT_ID = '922872283401-ia58rjpf0p9k7tn6l79l7lmmtn38an5p.apps.googleusercontent.com';
 
+// 改版時只改這一行。兩個頁面的本地 JS／CSS 都要帶同一個 ?v=，測試會檢查。
+// 瀏覽器若已快取舊的 app.js，新的 HTML 仍會因為查詢字串不同而重新抓檔。
+var ASSET_VERSION = '20261130.1';
+
 (function (root) {
   root.GOOGLE_CLIENT_ID = GOOGLE_CLIENT_ID;
+  root.ASSET_VERSION = ASSET_VERSION;
   if (typeof module === 'object' && module.exports) {
-    module.exports = { GOOGLE_CLIENT_ID: GOOGLE_CLIENT_ID };
+    module.exports = { GOOGLE_CLIENT_ID: GOOGLE_CLIENT_ID, ASSET_VERSION: ASSET_VERSION };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

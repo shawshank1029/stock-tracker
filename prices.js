@@ -283,6 +283,97 @@
     }
   }
 
+  // 分享檢視不帶 Twelve Data 金鑰。改向 TradingView 的公開掃描要報價。
+  // 用 text/plain 送 JSON：對方的 CORS 不允許 content-type 預檢，text/plain 是簡單請求。
+  // change 是百分數（0.83 代表漲 0.83%），這裡除以 100，跟損益率同一種比例。
+  var SCANNER_URL = 'https://scanner.tradingview.com/america/scan';
+  var SCANNER_COLUMNS = ['name', 'close', 'change', 'volume', 'description', 'type'];
+
+  function mapScannerQuotes(data, tickers) {
+    var wanted = {};
+    (tickers || []).forEach(function (ticker) {
+      var symbol = String(ticker || '').trim().toUpperCase();
+      if (symbol) wanted[symbol] = true;
+    });
+    var best = {};
+    var rows = data && Array.isArray(data.data) ? data.data : [];
+    rows.forEach(function (row) {
+      if (!row || !Array.isArray(row.d)) return;
+      var name = String(row.d[0] == null ? '' : row.d[0]).trim().toUpperCase();
+      if (!wanted[name]) return;
+      var price = Number(row.d[1]);
+      if (!Number.isFinite(price)) return;
+      var type = String(row.d[5] == null ? '' : row.d[5]);
+      var rank = type === 'stock' ? 0 : 1;
+      if (best[name] && best[name].rank <= rank) return;
+      var change = Number(row.d[2]);
+      var volume = Number(row.d[3]);
+      best[name] = {
+        rank: rank,
+        quote: {
+          price: price,
+          name: typeof row.d[4] === 'string' ? row.d[4] : '',
+          datetime: '',
+          isMarketOpen: null,
+          dayChangeRatio: Number.isFinite(change) ? change / 100 : null,
+          volume: Number.isFinite(volume) ? volume : null,
+          tvSymbol: typeof row.s === 'string' ? row.s : '',
+          source: 'tradingview',
+          error: null,
+        },
+      };
+    });
+    var out = {};
+    Object.keys(wanted).forEach(function (ticker) {
+      if (best[ticker]) out[ticker] = best[ticker].quote;
+      else out[ticker] = { error: '公開報價沒有 ' + ticker + '。' };
+    });
+    return out;
+  }
+
+  async function fetchKeylessQuotes(tickers) {
+    var unique = [];
+    (tickers || []).forEach(function (ticker) {
+      var symbol = String(ticker || '').trim().toUpperCase();
+      if (symbol && unique.indexOf(symbol) === -1) unique.push(symbol);
+    });
+    if (!unique.length) return {};
+    var payload = {
+      filter: [{ left: 'name', operation: 'in_range', right: unique }],
+      columns: SCANNER_COLUMNS,
+      range: [0, Math.max(unique.length * 4, 8)],
+    };
+    var response;
+    var timer;
+    try {
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      timer = setTimeout(function () { if (controller) controller.abort(); }, 20000);
+      response = await fetch(SCANNER_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify(payload),
+        signal: controller ? controller.signal : undefined,
+      });
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        throw new Error('等太久了，公開報價沒有回應。');
+      }
+      throw new Error('連不上公開報價。這份分享沒有附上 API 金鑰。');
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      throw new Error('公開報價暫時沒有回應。這份分享沒有附上 API 金鑰。');
+    }
+    var data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      throw new Error('公開報價的回應無法讀取。');
+    }
+    return mapScannerQuotes(data, unique);
+  }
+
   function summarizeQuoteResult(quotes, tickers) {
     var symbols = (tickers || []).map(function (ticker) {
       return String(ticker).trim().toUpperCase();
@@ -296,9 +387,13 @@
     return '已更新 ' + ok + ' 檔，另外 ' + errors.length + ' 檔沒有抓到。';
   }
 
-  window.Prices = {
+  var api = {
     fetchQuotes: fetchQuotes,
     fetchDailyHistory: fetchDailyHistory,
+    fetchKeylessQuotes: fetchKeylessQuotes,
+    mapScannerQuotes: mapScannerQuotes,
     summarizeQuoteResult: summarizeQuoteResult,
   };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (typeof window !== 'undefined') window.Prices = api;
 })();

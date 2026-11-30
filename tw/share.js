@@ -32,7 +32,10 @@
   function isProtectedKey(key) {
     return typeof key === 'string' && (
       key.indexOf('stock-tracker.tw.') === 0 ||
-      key.indexOf('stock-tracker.drive.') === 0
+      key.indexOf('stock-tracker.drive.') === 0 ||
+      key.indexOf('stock-tracker.session.') === 0 ||
+      key.indexOf('stock-tracker.legacyClaim.') === 0 ||
+      key.indexOf('stock-tracker.us.acct.') === 0
     );
   }
 
@@ -59,6 +62,16 @@
         try {
           if (!storage || typeof storage.setItem !== 'function') return false;
           storage.setItem(key, String(value));
+          return true;
+        } catch (error) {
+          return false;
+        }
+      },
+      remove: function (key) {
+        if (enabled() && isProtectedKey(key)) return false;
+        try {
+          if (!storage || typeof storage.removeItem !== 'function') return false;
+          storage.removeItem(key);
           return true;
         } catch (error) {
           return false;

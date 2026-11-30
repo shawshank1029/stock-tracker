@@ -8,13 +8,16 @@
   <title>美股投資組合</title>
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <meta name="description" content="在瀏覽器裡記錄美股持股、成本與損益。資料用密碼加密後只存在這台裝置。">
+  <meta name="description" content="在瀏覽器裡記錄美股持股、成本與損益。資料留在這台裝置，也可以同步到自己的 Google 雲端硬碟。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261130.1">
 </head>
 <body class="theme-us">
+  <script>
+    if (location.hash.indexOf('#share=') === 0) document.documentElement.classList.add('share-pending');
+  </script>
   <header class="site-header">
     <div class="wrap">
       <nav class="market-switch" aria-label="市場">
@@ -23,12 +26,12 @@
       </nav>
       <p class="eyebrow">學習用小工具</p>
       <h1 id="page-title">美股投資組合</h1>
-      <div id="holder-row" class="holder-row" hidden>
+      <div id="holder-row" class="holder-row">
         <label for="holder-name">持有人</label>
         <input id="holder-name" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="例如王佳興">
-        <p class="holder-hint">選填。填了會顯示成「王佳興的美股組合」，並跟持股一起加密。</p>
+        <p class="holder-hint">選填。連結 Google 後，若這裡是空的，會先用帳號的顯示名稱。你可以再改。填了會顯示成「王佳興的美股組合」。</p>
       </div>
-      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。資料用你設定的密碼加密後留在這台瀏覽器。連結 Google 雲端硬碟時，上傳的也是同一份密文。</p>
+      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。清單留在這台瀏覽器，並依 Google 帳號分開。連結雲端硬碟後，會同步到那個帳號自己的隱藏資料夾。</p>
     </div>
   </header>
 
@@ -37,31 +40,15 @@
       <p>這個工具需要 JavaScript。請用瀏覽器開啟，並允許 JavaScript。</p>
     </noscript>
 
-    <!-- 解鎖前只顯示這張卡片。持股和金鑰在 #app，預設先藏起來。 -->
-    <section id="gate" class="panel gate-card" aria-labelledby="gate-title">
-      <h2 id="gate-title">正在準備</h2>
-      <p id="gate-lead" class="hint">正在確認這台瀏覽器裡的資料。</p>
-      <form id="gate-form" hidden method="post" action="#gate">
-        <label for="gate-password" id="gate-password-label">密碼</label>
-        <input id="gate-password" name="gate-password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
-        <div id="gate-again">
-          <label for="gate-password-2">再輸入一次</label>
-          <input id="gate-password-2" name="gate-password-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
-        </div>
-        <p id="gate-weak" class="gentle" hidden></p>
-        <p id="gate-error" class="form-error trouble" role="alert"></p>
-        <p id="gate-status" class="hint" role="status"></p>
-        <div class="dialog-actions">
-          <button type="submit" class="btn primary" id="gate-submit">解鎖</button>
-        </div>
-      </form>
-      <div id="gate-wipe-box" class="warn-box" hidden>
-        <p id="gate-wipe-text"></p>
-        <button type="button" class="btn danger" id="gate-wipe">清除所有資料</button>
+    <div id="share-banner" class="share-banner" hidden>
+      <div>
+        <p id="share-banner-text">分享檢視</p>
+        <p id="share-error" class="trouble" hidden></p>
       </div>
-    </section>
+      <a id="share-own-link" href="./">開啟我自己的美股頁</a>
+    </div>
 
-    <div id="app" hidden>
+    <div id="app">
     <!-- 上方四個合計數字，由 app.js 填入 -->
     <section class="summary" aria-label="投資組合合計">
       <article class="summary-card">
@@ -87,21 +74,36 @@
     <div class="toolbar">
       <button type="button" class="btn primary" id="add-open">新增持股</button>
       <button type="button" class="btn" id="refresh-btn">更新股價</button>
+      <button type="button" class="btn" id="share-btn">產生分享連結</button>
       <button type="button" class="btn" id="template-btn">下載空白範本</button>
       <button type="button" class="btn" id="import-btn">匯入 CSV</button>
       <button type="button" class="btn" id="settings-open">設定</button>
-      <button type="button" class="btn" id="lock-btn">鎖定</button>
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
+    </div>
+
+    <div id="share-result" class="share-result" hidden>
+      <p id="share-result-note">分享連結已產生。下面這段可以轉貼；按「複製」會再複製一次。</p>
+      <label class="visually-hidden" for="share-url-box">分享連結</label>
+      <textarea id="share-url-box" readonly rows="3" spellcheck="false" autocomplete="off"></textarea>
+      <div class="share-result-actions">
+        <button type="button" class="btn" id="share-copy">複製</button>
+      </div>
+    </div>
+
+    <div id="migrate-banner" class="migrate-banner" hidden>
+      <p>這台瀏覽器或雲端硬碟裡還有用舊密碼加密的持股。輸入一次舊密碼就會改成不加密保存，不會刪掉解不開的那一份。</p>
+      <button type="button" class="btn" id="migrate-open">輸入舊密碼</button>
     </div>
 
     <section class="panel drive-panel" id="drive-panel" aria-labelledby="drive-heading">
       <h2 id="drive-heading">Google 雲端硬碟</h2>
-      <p class="hint">連結你自己的 Google 帳號後，持股、交易、設定和持有人會同步到雲端硬碟裡只有這個網站能用的隱藏資料夾，看不到你的其他檔案。上傳的是已經用密碼加密的內容。另一台瀏覽器要用同一組密碼才能解開。</p>
+      <p class="hint">連結你自己的 Google 帳號後，持股、交易、持有人和 Twelve Data 金鑰會同步到雲端硬碟裡只有這個網站能用的隱藏資料夾。換一個帳號登入，會改看那個人自己的資料，不會混在一起。</p>
+      <p id="drive-account" class="hint">尚未連結 Google。這台瀏覽器上的清單會在第一次連結時歸到那個帳號，之後換帳號就會分開。</p>
       <p id="drive-status" class="hint" role="status"></p>
       <p id="drive-notice" class="drive-notice" hidden></p>
       <div class="drive-actions">
         <button type="button" class="btn" id="drive-connect">連結 Google 雲端硬碟</button>
-        <button type="button" class="btn" id="drive-disconnect" hidden>中斷連結</button>
+        <button type="button" class="btn" id="drive-disconnect" hidden>登出</button>
       </div>
     </section>
 
@@ -187,7 +189,7 @@
             <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="cost">總成本<span class="arrow" aria-hidden="true"></span></button></th>
             <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="pl">損益<span class="arrow" aria-hidden="true"></span></button></th>
             <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="plPct">損益%<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col">操作</th>
+            <th scope="col" class="col-actions">操作</th>
           </tr>
         </thead>
         <tbody id="holdings-body"></tbody>
@@ -215,6 +217,7 @@
       </div>
       <p id="chart-message" class="hint" role="status"></p>
       <div id="price-chart" class="chart-box" role="img" aria-label="歷史股價走勢圖"></div>
+      <div id="share-chart" class="index-widget" hidden></div>
     </section>
     </div>
   </main>
@@ -222,7 +225,7 @@
   <footer class="site-footer">
     <div class="wrap">
       <p>股價來自 Twelve Data，可能有延遲，只適合學習，不構成投資建議。</p>
-      <p>持股、交易、持有人與金鑰會先加密，再存在這台瀏覽器。連結 Google 雲端硬碟時，上傳的仍是這份密文。忘記密碼就無法救回。</p>
+      <p>持股、交易、持有人與金鑰存在這台瀏覽器，並依 Google 帳號分開。連結雲端硬碟時，會同步到那個帳號自己的隱藏資料夾。分享連結不會帶上 API 金鑰。</p>
     </div>
   </footer>
 
@@ -357,7 +360,7 @@
         <input id="show-key" type="checkbox">
         顯示金鑰
       </label>
-      <p class="hint">金鑰只存在這台瀏覽器，而且跟持股一起加密，用來向 Twelve Data 查股價。若連結雲端硬碟，金鑰在同一份密文裡一起同步，不會另外以明文上傳。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
+      <p class="hint">金鑰只存在這台瀏覽器，以及你自己的 Google 雲端硬碟檔案裡。不會寫進分享連結，也不會出現在這個網站的程式碼。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
       <p class="hint">免費方案大約每分鐘 8 檔、每天 800 次。金鑰不要貼到 GitHub。</p>
       <div class="dialog-actions">
         <button type="button" class="btn primary" id="save-key">儲存金鑰</button>
@@ -369,22 +372,8 @@
       </fieldset>
       <p class="hint">顏色會立刻套用並記住。錯誤訊息固定是褐色，不會跟著漲跌顏色對調。</p>
       <fieldset>
-        <legend>更換密碼</legend>
-        <p class="hint">你已經解鎖，所以只要設定新密碼。換完會重新加密，舊密碼就不能再用。忘記新密碼一樣無法救回，這個網站沒有重設信件。</p>
-        <label for="new-password">新密碼</label>
-        <input id="new-password" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <label for="new-password-2">再輸入一次新密碼</label>
-        <input id="new-password-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <p id="password-weak" class="gentle" hidden></p>
-        <p id="password-error" class="form-error trouble" role="alert"></p>
-        <p id="password-status" class="hint" role="status"></p>
-        <div class="dialog-actions">
-          <button type="button" class="btn primary" id="change-password">更換密碼</button>
-        </div>
-      </fieldset>
-      <fieldset>
         <legend>清除資料</legend>
-        <p class="trouble">忘記密碼就無法救回持股、交易和 API 金鑰。若要放棄這份資料，可以清除這台瀏覽器裡的全部內容。清除後無法復原。</p>
+        <p class="trouble">這會刪掉這台瀏覽器裡目前這個帳號的持股、交易、設定和 API 金鑰，也會刪掉尚未解開的舊加密備份。其他 Google 帳號存在這台瀏覽器的資料不會一起刪掉。雲端硬碟裡的副本也不會在這裡刪掉。清除後無法復原。</p>
         <p id="settings-wipe-hint" class="trouble" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="btn danger" id="settings-wipe">清除所有資料</button>
@@ -396,26 +385,58 @@
     </form>
   </dialog>
 
+  <dialog id="migrate-dialog">
+    <form id="migrate-form" method="post" action="#migrate-dialog">
+      <h2>解開舊的加密資料</h2>
+      <p class="hint">這台瀏覽器或雲端硬碟裡還有用舊密碼加密的持股。輸入一次舊密碼，會解開並改成不加密保存。之後打開頁面不用再輸入密碼。密碼不對就不會刪掉那一份。</p>
+      <label for="migrate-password">舊密碼</label>
+      <input id="migrate-password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      <p id="migrate-error" class="form-error trouble" role="alert"></p>
+      <p id="migrate-status" class="hint" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="migrate-later">稍後再說</button>
+        <button type="submit" class="btn primary" id="migrate-submit">解開並保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="logout-dialog">
+    <form id="logout-form" method="dialog">
+      <h2>登出</h2>
+      <p id="logout-account">要清除這台瀏覽器裡這個 Google 帳號的本機資料嗎？雲端硬碟裡的那一份不會刪除。</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="logout-cancel">取消</button>
+        <button type="button" class="btn" id="logout-keep">保留，只登出</button>
+        <button type="button" class="btn danger" id="logout-clear">清除本機資料</button>
+      </div>
+    </form>
+  </dialog>
+
   <!--
-    腳本順序不要對調：
-    1. Chart.js：市值圓餅圖
-    2. Lightweight Charts：個股折線、K 線、成交量
-    3. portfolio.js 計算
-    4. prices.js 查股價
-    5. chart-view.js 把價格畫出來
-    6. vault.js 用密碼加密持股與設定
-    7. config.js 公開的 Google 用戶端 ID
-    8. drive-sync.js 同步到自己的雲端硬碟
-    9. app.js 把按鈕和畫面接起來
+    本地腳本與樣式都帶 ?v=，版本寫在 config.js 的 ASSET_VERSION。
+    順序不要對調：
+    1. Chart.js、Lightweight Charts
+    2. portfolio.js 計算
+    3. prices.js 查股價
+    4. chart-view.js 畫圖
+    5. vault.js 只用於解開舊的加密備份
+    6. accounts.js 依 Google 帳號分開本機資料
+    7. share.js 美股分享連結
+    8. config.js 公開的用戶端 ID 與版本
+    9. drive-sync.js 同步到自己的雲端硬碟
+    10. app.js 把按鈕和畫面接起來
   -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js"></script>
-  <script src="prices.js"></script>
-  <script src="chart-view.js"></script>
-  <script src="vault.js"></script>
-  <script src="config.js"></script>
-  <script src="drive-sync.js"></script>
-  <script src="app.js"></script>
+  <script src="portfolio.js?v=20261130.1"></script>
+  <script src="prices.js?v=20261130.1"></script>
+  <script src="chart-view.js?v=20261130.1"></script>
+  <script src="vault.js?v=20261130.1"></script>
+  <script src="accounts.js?v=20261130.1"></script>
+  <script src="share.js?v=20261130.1"></script>
+  <script src="config.js?v=20261130.1"></script>
+  <script src="drive-sync.js?v=20261130.1"></script>
+  <script src="app.js?v=20261130.1"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -2,11 +2,13 @@
  * drive-sync.js
  * 把持股同步到使用者自己的 Google 雲端硬碟。
  *
- * 只用 drive.appdata 這個範圍，檔案放在 appDataFolder（應用程式專用的隱藏資料夾）。
- * 這個權杖讀不到使用者的其他檔案。存取權杖只留在記憶體，不寫進 localStorage。
+ * 雲端硬碟只用 drive.appdata。另外只多要 openid、email、profile，用來分辨是哪一個
+ * Google 帳號（userinfo 的 sub／email／顯示名稱），避免同一台瀏覽器把兩個人的持股混在一起。
+ * 這個權杖讀不到使用者的其他檔案，也讀不到信件。存取權杖只留在記憶體，不寫進 localStorage。
  *
- * 美股上傳的內容必須是 vault.js 產生的加密封套，和 localStorage 裡的密文同一份。
- * 台股頁沒有密碼，所以台股檔案是明文，並標成 encrypted: false。
+ * 美股、台股都上傳明文，各自一個檔，放在該 Google 帳號自己的 appDataFolder。
+ * 美股檔案可以含這個人自己的 Twelve Data 金鑰。舊版用密碼加密的美股檔，
+ * 要等頁面用舊密碼解開後，才會改存成沒有加密的檔案。
  */
 (function (root, factory) {
   var api = factory();
@@ -18,6 +20,9 @@
   'use strict';
 
   var SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+  // 短名稱即可。Google 回傳的權杖有時會改寫成 userinfo 的完整網址，scopeAllowed 兩者都收。
+  var SCOPE_REQUEST = SCOPE + ' openid email profile';
+  var USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
   var FILES_URL = 'https://www.googleapis.com/drive/v3/files';
   var UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
   var FILE_NAMES = {
@@ -33,7 +38,8 @@
     gisNotReady: 'Google 登入元件還在載入。請再按一次「連結 Google 雲端硬碟」。',
     gisFailed: '載入 Google 登入元件失敗。請檢查網路後再試。',
     scopeRejected: '這次授權可以碰到應用程式資料夾以外的內容，已取消，不會用來同步。',
-    disconnected: '已中斷連結。這台裝置不再自動上傳。雲端裡的那一份還在，之後可以再連結。',
+    disconnected: '已登出。這台裝置不再自動上傳。雲端裡的那一份還在，之後可以再連結。',
+    needIdentity: '這次登入沒有取得帳號身分，所以沒有同步，避免和別人的持股混在一起。請再按一次「連結 Google 雲端硬碟」。',
     syncing: '正在和 Google 雲端硬碟同步…',
     uploaded: '已上傳到 Google 雲端硬碟。',
     downloaded: '已從 Google 雲端硬碟載入較新的資料。',
@@ -41,11 +47,13 @@
     conflictLocal: '這台裝置和雲端都有修改，已保留較新的這一台，並上傳覆蓋雲端。',
     conflictRemote: '這台裝置和雲端都有修改，已改用雲端較新的版本。這台裝置上較舊的修改已被取代。',
     conflictKeepLocal: '這台裝置和雲端都有修改，但沒有可比對的修改時間，已保留這台裝置的資料並上傳。',
-    cannotOpenCloud: '雲端的資料用目前的密碼打不開，所以沒有覆蓋這台裝置。請用當初加密的那組密碼解鎖後再同步。',
+    cannotOpenCloud: '雲端的美股資料讀不起來，所以沒有覆蓋這台裝置。',
+    needsOldPassword: '雲端還有用舊密碼加密的資料。請輸入一次舊密碼解開。解不開就不會覆蓋這台裝置，也不會刪掉雲端那一份。',
+    migratedCloud: '已用舊密碼解開雲端資料，並改存成沒有加密的檔案。',
     cannotReadCloud: '雲端的台股資料讀不起來，所以沒有覆蓋這台裝置。',
     offline: '目前連不到 Google 雲端硬碟，這台裝置的資料仍在。',
     forbidden: 'Google 拒絕存取。請確認已啟用 Google Drive API，而且同意的範圍是雲端硬碟的應用程式資料夾。',
-    uploadRejected: '沒有上傳。美股要上傳的必須是已經用密碼加密的內容。',
+    uploadRejected: '沒有上傳。美股雲端檔必須是這個帳號自己的持股資料，不能再上傳舊的加密檔。',
     localEmpty: '這台裝置還沒有持股，已改用雲端的資料。',
     fileProtocol: '請用 https 或本機的 http://localhost 開啟，才能連結 Google。不要直接雙擊檔案。',
   };
@@ -128,42 +136,69 @@
     return holdings.length === 0 && transactions.length === 0 && !apiKey;
   }
 
-  function assertUsEnvelope(text) {
+  function isUsEnvelope(text) {
     var data;
     try {
       data = JSON.parse(text);
     } catch (error) {
-      var broken = new Error('not-envelope');
-      broken.code = 'not-envelope';
-      throw broken;
+      return false;
     }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      var invalid = new Error('not-envelope');
-      invalid.code = 'not-envelope';
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+    return data.kdf === 'PBKDF2' && typeof data.ciphertext === 'string' && data.ciphertext.length >= 16;
+  }
+
+  function usSettings(settings) {
+    var source = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+    return {
+      apiKey: typeof source.apiKey === 'string' ? source.apiKey : '',
+      colorMode: source.colorMode === 'tw' ? 'tw' : 'us',
+      chartStyle: source.chartStyle === 'candle' ? 'candle' : 'line',
+    };
+  }
+
+  function buildUsDocument(doc) {
+    var source = doc || {};
+    return {
+      v: 1,
+      market: 'us',
+      encrypted: false,
+      updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : '',
+      holder: cleanHolder(source.holder),
+      holdings: Array.isArray(source.holdings) ? source.holdings : [],
+      transactions: Array.isArray(source.transactions) ? source.transactions : [],
+      settings: usSettings(source.settings),
+    };
+  }
+
+  function stringifyUs(doc) {
+    return JSON.stringify(buildUsDocument(doc));
+  }
+
+  function parseUs(text) {
+    if (isUsEnvelope(text)) return null;
+    var data;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      return null;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    if (data.encrypted !== false || data.market !== 'us') return null;
+    if (data.ciphertext || data.password || data.kdf) return null;
+    if (!Array.isArray(data.holdings)) return null;
+    return buildUsDocument(data);
+  }
+
+  function assertUsDocument(text) {
+    if (isUsEnvelope(text)) {
+      var envelope = new Error('envelope');
+      envelope.code = 'envelope';
+      throw envelope;
+    }
+    if (!parseUs(text)) {
+      var invalid = new Error('not-document');
+      invalid.code = 'not-document';
       throw invalid;
-    }
-    var banned = ['holdings', 'transactions', 'settings', 'apiKey', 'password', 'plaintext'];
-    for (var i = 0; i < banned.length; i += 1) {
-      if (Object.prototype.hasOwnProperty.call(data, banned[i])) {
-        var leaked = new Error('plaintext');
-        leaked.code = 'plaintext';
-        throw leaked;
-      }
-    }
-    if (data.kdf !== 'PBKDF2' || data.kdfHash !== 'SHA-256') {
-      var kdf = new Error('not-envelope');
-      kdf.code = 'not-envelope';
-      throw kdf;
-    }
-    if (typeof data.ciphertext !== 'string' || data.ciphertext.length < 16) {
-      var cipher = new Error('not-envelope');
-      cipher.code = 'not-envelope';
-      throw cipher;
-    }
-    if (typeof data.salt !== 'string' || typeof data.iv !== 'string') {
-      var salt = new Error('not-envelope');
-      salt.code = 'not-envelope';
-      throw salt;
     }
     return text;
   }
@@ -232,14 +267,57 @@
     return list.length ? list[0] : null;
   }
 
+  var ALLOWED_SCOPES = {};
+  ALLOWED_SCOPES[SCOPE] = true;
+  ALLOWED_SCOPES.openid = true;
+  ALLOWED_SCOPES.email = true;
+  ALLOWED_SCOPES.profile = true;
+  ALLOWED_SCOPES['https://www.googleapis.com/auth/userinfo.email'] = true;
+  ALLOWED_SCOPES['https://www.googleapis.com/auth/userinfo.profile'] = true;
+
+  function scopeParts(scope) {
+    if (scope == null || scope === '') return [];
+    return String(scope).split(/[\s,]+/).filter(Boolean);
+  }
+
   function scopeAllowed(scope) {
-    if (scope == null || scope === '') return true;
-    var parts = String(scope).split(/[\s,]+/).filter(Boolean);
+    var parts = scopeParts(scope);
     if (!parts.length) return true;
     for (var i = 0; i < parts.length; i += 1) {
-      if (parts[i] !== SCOPE) return false;
+      if (!ALLOWED_SCOPES[parts[i]]) return false;
     }
-    return true;
+    return parts.indexOf(SCOPE) !== -1;
+  }
+
+  function hasIdentityScope(scope) {
+    var parts = scopeParts(scope);
+    if (!parts.length) return true;
+    return parts.some(function (part) {
+      return part === 'openid' || part === 'email' || part === 'profile'
+        || part === 'https://www.googleapis.com/auth/userinfo.email'
+        || part === 'https://www.googleapis.com/auth/userinfo.profile';
+    });
+  }
+
+  function fetchProfile(token, fetchImpl) {
+    var fetchFn = fetchImpl;
+    if (!fetchFn && typeof globalThis !== 'undefined') fetchFn = globalThis.fetch;
+    if (typeof fetchFn !== 'function' || !token) return Promise.resolve(null);
+    return fetchFn(USERINFO_URL, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + token },
+    }).then(function (response) {
+      if (!response || !response.ok) return null;
+      return response.json();
+    }).then(function (data) {
+      if (!data) return null;
+      if (typeof Accounts !== 'undefined' && Accounts.profileFromUserInfo) {
+        return Accounts.profileFromUserInfo(data);
+      }
+      return null;
+    }).catch(function () {
+      return null;
+    });
   }
 
   function createDriveClient(fetchImpl) {
@@ -506,6 +584,10 @@
           if (!cursor.syncedHash && localText) dirty = true;
           var inspected = found.inspected;
           if (found.changed && (!inspected || !inspected.ok)) {
+            if (inspected && inspected.error === 'encrypted') {
+              notify(MESSAGES.needsOldPassword, 'error');
+              return { ok: false, reason: 'encrypted' };
+            }
             notify(market === 'tw' ? MESSAGES.cannotReadCloud : MESSAGES.cannotOpenCloud, 'error');
             return { ok: false, reason: 'cannot-open' };
           }
@@ -525,9 +607,34 @@
             remoteUpdatedAt: remoteUpdatedAt,
           });
 
+          function uploadBody(foundFiles, newest, body, choice, migrated) {
+            if (market === 'us') assertUsDocument(body);
+            var write = newest
+              ? drive.uploadExisting(accessToken, newest.id, body)
+              : drive.uploadNew(accessToken, fileName, body);
+            return write.then(function (saved) {
+              if (gen !== currentGeneration()) return { ok: false, reason: 'cancelled' };
+              if (!saved || !saved.id) {
+                notify(MESSAGES.offline, 'error');
+                return { ok: false, reason: 'upload' };
+              }
+              rememberFile(saved, body);
+              notify(migrated ? MESSAGES.migratedCloud : messageFor(choice), migrated ? 'info' : kindFor(choice));
+              return deleteExtras(accessToken, foundFiles, saved.id).then(function () {
+                return {
+                  ok: true,
+                  action: 'upload',
+                  conflict: choice.conflict,
+                  reason: migrated ? 'migrated' : choice.reason,
+                };
+              });
+            });
+          }
+
           if (choice.action === 'download') {
             if (gen !== currentGeneration()) return { ok: false, reason: 'cancelled' };
-            return Promise.resolve(settings.applyRemote(found.remoteText)).then(function (applied) {
+            var downloadText = inspected && inspected.rewrittenBody ? inspected.rewrittenBody : found.remoteText;
+            return Promise.resolve(settings.applyRemote(downloadText)).then(function (applied) {
               if (gen !== currentGeneration()) return { ok: false, reason: 'cancelled' };
               if (!applied || !applied.ok) {
                 if (applied && applied.error === 'locked') return { ok: false, reason: 'locked' };
@@ -536,7 +643,11 @@
               }
               return Promise.resolve(settings.readLocal()).then(function (after) {
                 if (gen !== currentGeneration()) return { ok: false, reason: 'cancelled' };
-                rememberFile(found.newest, typeof after === 'string' && after ? after : found.remoteText);
+                var plain = typeof after === 'string' && after ? after : downloadText;
+                if (inspected && inspected.wasEnvelope) {
+                  return uploadBody(found.files, found.newest, plain, choice, true);
+                }
+                rememberFile(found.newest, plain);
                 notify(messageFor(choice), kindFor(choice));
                 return deleteExtras(accessToken, found.files, found.newest.id).then(function () {
                   return { ok: true, action: 'download', conflict: choice.conflict, reason: choice.reason };
@@ -553,22 +664,7 @@
                 notify(MESSAGES.offline, 'error');
                 return { ok: false, reason: 'no-body' };
               }
-              if (market === 'us') assertUsEnvelope(body);
-              var write = found.newest
-                ? drive.uploadExisting(accessToken, found.newest.id, body)
-                : drive.uploadNew(accessToken, fileName, body);
-              return write.then(function (saved) {
-                if (gen !== currentGeneration()) return { ok: false, reason: 'cancelled' };
-                if (!saved || !saved.id) {
-                  notify(MESSAGES.offline, 'error');
-                  return { ok: false, reason: 'upload' };
-                }
-                rememberFile(saved, body);
-                notify(messageFor(choice), kindFor(choice));
-                return deleteExtras(accessToken, found.files, saved.id).then(function () {
-                  return { ok: true, action: 'upload', conflict: choice.conflict, reason: choice.reason };
-                });
-              });
+              return uploadBody(found.files, found.newest, body, choice, !!(inspected && inspected.wasEnvelope));
             });
           }
 
@@ -580,9 +676,9 @@
           return { ok: true, action: 'none', conflict: false, reason: choice.reason };
         })
         .catch(function (error) {
-          if (error && (error.code === 'plaintext' || error.code === 'not-envelope')) {
+          if (error && (error.code === 'envelope' || error.code === 'not-document')) {
             notify(MESSAGES.uploadRejected, 'error');
-            return { ok: false, reason: 'plaintext' };
+            return { ok: false, reason: error.code };
           }
           var status = error && error.status;
           if (status === 401) {
@@ -642,10 +738,21 @@
       var seconds = Number(response.expires_in);
       if (!Number.isFinite(seconds) || seconds < 60) seconds = 3600;
       tokenExpiresAt = Date.now() + Math.max(30, seconds - 60) * 1000;
+      emitState();
+      return { ok: true };
+    }
+
+    function rememberLinked() {
       cursor.linked = true;
       saveCursor();
       emitState();
-      return { ok: true };
+    }
+
+    function useStorageKey(nextKey) {
+      if (!nextKey || nextKey === storageKey) return;
+      cancelPending();
+      storageKey = nextKey;
+      cursor = readCursor(storage, storageKey);
     }
 
     function askToken(prompt, callback) {
@@ -665,9 +772,36 @@
         if (taken.reason !== 'scope') notify(MESSAGES.needReconnect, 'error');
         return Promise.resolve({ ok: false, reason: taken.reason });
       }
-      if (!canSync()) return Promise.resolve({ ok: false, reason: 'locked' });
-      notify(MESSAGES.syncing, 'info');
-      return reconcileNow();
+      var identified = Promise.resolve(null);
+      if (typeof settings.onAccount === 'function') {
+        if (!hasIdentityScope(response.scope)) {
+          accessToken = '';
+          tokenExpiresAt = 0;
+          emitState();
+          notify(MESSAGES.needIdentity, 'error');
+          return Promise.resolve({ ok: false, reason: 'need-identity' });
+        }
+        var loadProfile = typeof settings.fetchProfile === 'function'
+          ? settings.fetchProfile(accessToken)
+          : Promise.resolve(null);
+        identified = Promise.resolve(loadProfile).then(function (profile) {
+          if (!profile || !profile.id) {
+            accessToken = '';
+            tokenExpiresAt = 0;
+            emitState();
+            notify(MESSAGES.needIdentity, 'error');
+            return { ok: false, reason: 'identity' };
+          }
+          return Promise.resolve(settings.onAccount(profile)).then(function () { return null; });
+        });
+      }
+      return identified.then(function (early) {
+        if (early && early.ok === false) return early;
+        if (!canSync()) return { ok: false, reason: 'locked' };
+        rememberLinked();
+        notify(MESSAGES.syncing, 'info');
+        return reconcileNow();
+      });
     }
 
     function syncNow() {
@@ -787,6 +921,7 @@
       notifyMissing: notifyMissing,
       tokenValid: tokenValid,
       isLinked: function () { return !!cursor.linked; },
+      useStorageKey: useStorageKey,
       notice: function () { return lastNotice; },
     };
   }
@@ -861,7 +996,7 @@
       if (!gisReady()) return null;
       tokenClient = globalThis.google.accounts.oauth2.initTokenClient({
         client_id: String(settings.clientId || '').trim(),
-        scope: SCOPE,
+        scope: SCOPE_REQUEST,
         callback: function (response) { settle(response); },
         error_callback: function (error) {
           settle({ error: (error && error.type) || 'popup_failed' });
@@ -890,6 +1025,9 @@
         settle({ error: 'popup_failed' });
       }
     };
+    if (typeof settings.fetchProfile !== 'function') {
+      settings.fetchProfile = function (token) { return fetchProfile(token); };
+    }
     settings.gisReady = gisReady;
     settings.revoke = function (token) {
       if (gisReady() && globalThis.google.accounts.oauth2.revoke) {
@@ -942,7 +1080,17 @@
     }
     if (disconnectBtn) {
       disconnectBtn.addEventListener('click', function () {
-        session.disconnect();
+        if (typeof settings.confirmDisconnect !== 'function') {
+          session.disconnect();
+          return;
+        }
+        settings.confirmDisconnect(function (choice) {
+          if (choice !== 'keep' && choice !== 'clear') return;
+          session.disconnect();
+          if (choice === 'clear' && typeof settings.onClearLocal === 'function') {
+            settings.onClearLocal();
+          }
+        });
       });
     }
     var fileOrigin = typeof location !== 'undefined' && location.protocol === 'file:';
@@ -960,6 +1108,7 @@
 
   return {
     SCOPE: SCOPE,
+    SCOPE_REQUEST: SCOPE_REQUEST,
     FILE_NAMES: FILE_NAMES,
     DEBOUNCE_MS: DEBOUNCE_MS,
     MESSAGES: MESSAGES,
@@ -970,11 +1119,16 @@
     cleanHolder: cleanHolder,
     portfolioTitle: portfolioTitle,
     portfolioEmpty: portfolioEmpty,
-    assertUsEnvelope: assertUsEnvelope,
+    isUsEnvelope: isUsEnvelope,
+    stringifyUs: stringifyUs,
+    parseUs: parseUs,
+    assertUsDocument: assertUsDocument,
     stringifyTw: stringifyTw,
     parseTw: parseTw,
     pickNewest: pickNewest,
     scopeAllowed: scopeAllowed,
+    hasIdentityScope: hasIdentityScope,
+    fetchProfile: fetchProfile,
     createDriveClient: createDriveClient,
     createSession: createSession,
     preload: preload,

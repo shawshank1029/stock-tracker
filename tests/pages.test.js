@@ -58,36 +58,72 @@ test('美股持股 CSV 的標題是按鈕，桌面樣式沒有把它的點擊關
 });
 
 test('台股持股 CSV 預設收合，記住的鍵和美股頁分開', function () {
+  var accounts = read('accounts.js');
   assert.ok(twHtml.indexOf('id="csv-toggle"') !== -1);
   assert.ok(twHtml.indexOf('type="button" class="csv-toggle"') !== -1);
   assert.ok(twHtml.indexOf('aria-expanded="false"') !== -1);
   assert.ok(twHtml.indexOf('aria-controls="csv-body"') !== -1);
   assert.ok(twHtml.indexOf('id="csv-body" class="csv-body" hidden') !== -1);
   assert.ok(twApp.indexOf("byId('csv-toggle').addEventListener('click'") !== -1);
-  assert.ok(twApp.indexOf("var CSV_OPEN_KEY = 'stock-tracker.tw.csvOpen'") !== -1);
+  assert.ok(twApp.indexOf("Accounts.keysFor('tw'") !== -1);
+  assert.ok(usApp.indexOf("Accounts.keysFor('us'") !== -1);
   assert.ok(twApp.indexOf('stock-tracker.csvOpen') === -1);
-  assert.ok(usApp.indexOf("var CSV_OPEN_KEY = 'stock-tracker.csvOpen'") !== -1);
   assert.ok(usApp.indexOf('stock-tracker.tw.csvOpen') === -1);
+  assert.ok(accounts.indexOf("csvOpen: 'stock-tracker.tw.csvOpen'") !== -1);
+  assert.ok(accounts.indexOf("csvOpen: 'stock-tracker.csvOpen'") !== -1);
 });
 
-test('台股頁有唯讀分享連結，美股頁沒有', function () {
-  assert.ok(twHtml.indexOf('id="share-btn"') !== -1);
-  assert.ok(twHtml.indexOf('產生分享連結') !== -1);
-  assert.ok(twHtml.indexOf('id="share-banner"') !== -1);
+test('美股和台股都有唯讀分享連結，而且產生後看得到網址和複製按鈕', function () {
+  [usHtml, twHtml].forEach(function (html) {
+    assert.ok(html.indexOf('id="share-btn"') !== -1);
+    assert.ok(html.indexOf('產生分享連結') !== -1);
+    assert.ok(html.indexOf('id="share-banner"') !== -1);
+    assert.ok(html.indexOf('id="share-result"') !== -1);
+    assert.ok(html.indexOf('id="share-url-box"') !== -1);
+    assert.ok(html.indexOf('id="share-copy"') !== -1);
+    assert.ok(html.indexOf('>複製<') !== -1);
+  });
   assert.ok(twHtml.indexOf('開啟我自己的台股頁') !== -1);
-  assert.ok(twHtml.indexOf('id="share-own-link" href="./"') !== -1);
-  assert.ok(twHtml.indexOf('id="share-url-box"') !== -1);
-  assert.ok(twHtml.indexOf('src="holdings.js"') < twHtml.indexOf('src="share.js"'));
-  assert.ok(twHtml.indexOf('src="share.js"') < twHtml.indexOf('src="app.js"'));
+  assert.ok(usHtml.indexOf('開啟我自己的美股頁') !== -1);
+  assert.ok(twHtml.indexOf('holdings.js?v=') < twHtml.indexOf('share.js?v='));
+  assert.ok(twHtml.indexOf('share.js?v=') < twHtml.indexOf('app.js?v='));
+  assert.ok(usHtml.indexOf('share.js?v=') < usHtml.indexOf('app.js?v='));
   assert.ok(twApp.indexOf('已複製分享連結') !== -1);
+  assert.ok(usApp.indexOf('已複製分享連結') !== -1);
+  assert.ok(twApp.indexOf('showShareResult') !== -1);
+  assert.ok(usApp.indexOf('showShareResult') !== -1);
+  assert.strictEqual(twApp.indexOf('hideShareFallback'), -1);
   assert.ok(twApp.indexOf('分享檢視・資料時間 ') !== -1);
+  assert.ok(usApp.indexOf('分享檢視・資料時間 ') !== -1);
   assert.ok(twApp.indexOf('TwShare.guardStorage') !== -1);
+  assert.ok(usApp.indexOf('UsShare.guardStorage') !== -1);
   assert.ok(css.indexOf('.share-banner') !== -1);
+  assert.ok(css.indexOf('.share-result') !== -1);
   assert.ok(css.indexOf('.toast') !== -1);
-  assert.strictEqual(usHtml.indexOf('產生分享連結'), -1);
-  assert.strictEqual(usHtml.indexOf('share.js'), -1);
-  assert.strictEqual(usApp.indexOf('TwShare'), -1);
-  assert.strictEqual(usApp.indexOf('share-btn'), -1);
+});
+
+test('本地 JS 與 CSS 都帶同一個版本查詢字串', function () {
+  var config = require('../config.js');
+  var version = config.ASSET_VERSION;
+  assert.ok(version && version.indexOf(' ') === -1);
+  function localAssets(html) {
+    var found = [];
+    var re = /(?:src|href)="([^"]+)"/g;
+    var match;
+    while ((match = re.exec(html))) found.push(match[1]);
+    return found.filter(function (url) {
+      if (/^(https?:)?\/\//.test(url)) return false;
+      return /\.(js|css)(\?|$)/.test(url);
+    });
+  }
+  [usHtml, twHtml].forEach(function (html) {
+    var assets = localAssets(html);
+    assert.ok(assets.length >= 8);
+    assets.forEach(function (url) {
+      assert.ok(url.indexOf('?v=' + version) !== -1, url);
+    });
+  });
+  assert.ok(read('style.css').indexOf('?v=') === -1);
 });
 
 test('台股頁的金額與範本說明使用 NT$，不使用 US$', function () {

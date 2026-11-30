@@ -1,6 +1,6 @@
 /*
- * 檢查 Google 雲端硬碟同步：只使用 appDataFolder、美股上傳的是密文、
- * 兩邊都改過時留較新的一份，沒填用戶端 ID 時不會去問 Google。
+ * 檢查 Google 雲端硬碟同步：只使用 appDataFolder（另外只多要帳號身分）、
+ * 美股上傳明文、舊密文不再上傳、兩邊都改過時留較新的一份。
  * 在專案根目錄執行：node tests/drive-sync.test.js
  */
 'use strict';
@@ -260,17 +260,29 @@ test('設定檔裡是公開的用戶端 ID，沒有密鑰', function () {
   assert.strictEqual(DriveSync.clientIdProblem('GOCSPX-secret'), 'secret');
 });
 
-test('雲端硬碟範圍只有 appDataFolder', function () {
+test('雲端硬碟範圍只有 appDataFolder，另外只多要帳號身分', function () {
   var source = fs.readFileSync(path.join(__dirname, '../drive-sync.js'), 'utf8');
   var found = source.match(/https:\/\/www\.googleapis\.com\/auth\/[A-Za-z0-9._/-]+/g) || [];
   var unique = {};
   found.forEach(function (item) { unique[item] = true; });
-  assert.deepStrictEqual(Object.keys(unique), [DriveSync.SCOPE]);
+  assert.deepStrictEqual(Object.keys(unique).sort(), [
+    'https://www.googleapis.com/auth/drive.appdata',
+    'https://www.googleapis.com/auth/userinfo.email',
+    'https://www.googleapis.com/auth/userinfo.profile',
+  ]);
+  assert.strictEqual(source.indexOf('https://www.googleapis.com/auth/drive.file'), -1);
+  assert.strictEqual(source.indexOf('https://www.googleapis.com/auth/drive"'), -1);
   assert.strictEqual(DriveSync.SCOPE, 'https://www.googleapis.com/auth/drive.appdata');
+  assert.ok(DriveSync.SCOPE_REQUEST.indexOf('openid') !== -1);
+  assert.ok(DriveSync.SCOPE_REQUEST.indexOf('email') !== -1);
+  assert.ok(DriveSync.SCOPE_REQUEST.indexOf('profile') !== -1);
   assert.strictEqual(DriveSync.scopeAllowed(DriveSync.SCOPE), true);
+  assert.strictEqual(DriveSync.scopeAllowed(DriveSync.SCOPE_REQUEST), true);
   assert.strictEqual(DriveSync.scopeAllowed(''), true);
+  assert.strictEqual(DriveSync.scopeAllowed(DriveSync.SCOPE + ' https://www.googleapis.com/auth/userinfo.email openid'), true);
   assert.strictEqual(DriveSync.scopeAllowed('https://www.googleapis.com/auth/drive'), false);
   assert.strictEqual(DriveSync.scopeAllowed(DriveSync.SCOPE + ' https://www.googleapis.com/auth/drive.file'), false);
+  assert.strictEqual(DriveSync.scopeAllowed('openid email profile'), false);
 });
 
 test('說明有寫到測試模式', function () {
@@ -343,7 +355,7 @@ test('衝突時留較新的修改，空白清單不會蓋掉雲端', function ()
   assert.ok(DriveSync.MESSAGES.missingClientId.indexOf('GOOGLE_CLIENT_ID') !== -1);
 });
 
-test('美股密文才准上傳，台股檔案標明沒有加密', function () {
+test('美股上傳明文而且可以含自己的金鑰，舊密文不准再上傳', function () {
   return Vault.create('abc', {
     holdings: [{ ticker: 'AAPL', shares: 2, avgCost: 10 }],
     settings: { apiKey: 'SENTINEL_API_9f3c2a7b', colorMode: 'us' },
@@ -351,15 +363,25 @@ test('美股密文才准上傳，台股檔案標明沒有加密', function () {
     updatedAt: '2026-11-30T00:00:00.000Z',
   }).then(function (created) {
     var envelopeText = JSON.stringify(created.envelope);
-    assert.strictEqual(DriveSync.assertUsEnvelope(envelopeText), envelopeText);
+    assert.strictEqual(DriveSync.isUsEnvelope(envelopeText), true);
     assert.strictEqual(envelopeText.indexOf('SENTINEL_API_9f3c2a7b'), -1);
-    assert.strictEqual(envelopeText.indexOf('AAPL'), -1);
     assert.throws(function () {
-      DriveSync.assertUsEnvelope(JSON.stringify({
-        holdings: [{ ticker: 'AAPL' }],
-        settings: { apiKey: 'SENTINEL_API_9f3c2a7b' },
-      }));
-    }, function (error) { return error.code === 'plaintext'; });
+      DriveSync.assertUsDocument(envelopeText);
+    }, function (error) { return error.code === 'envelope'; });
+    var plain = DriveSync.stringifyUs({
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      holder: '王佳興',
+      holdings: [{ ticker: 'AAPL', shares: 2, avgCost: 10 }],
+      transactions: [{ id: 't1' }],
+      settings: { apiKey: 'SENTINEL_API_9f3c2a7b', colorMode: 'us', chartStyle: 'line' },
+    });
+    assert.strictEqual(DriveSync.assertUsDocument(plain), plain);
+    var parsed = DriveSync.parseUs(plain);
+    assert.strictEqual(parsed.encrypted, false);
+    assert.strictEqual(parsed.market, 'us');
+    assert.strictEqual(parsed.settings.apiKey, 'SENTINEL_API_9f3c2a7b');
+    assert.strictEqual(parsed.holder, '王佳興');
+    assert.strictEqual(DriveSync.parseUs(envelopeText), null);
 
     var tw = DriveSync.stringifyTw({
       updatedAt: '2026-11-30T00:00:00.000Z',
@@ -441,105 +463,90 @@ test('沒有用戶端 ID 或範圍過寬時不會上傳', function () {
   });
 });
 
-test('美股上傳的是同一份密文，衝突時雲端較新的會蓋回這台', function () {
+test('美股上傳明文，衝突時雲端較新的會蓋回這台', function () {
   var sentinel = 'SENTINEL_API_9f3c2a7b';
-  return Vault.create('same-password', {
+  var localText = DriveSync.stringifyUs({
     holder: '王佳興',
     holdings: [{ id: 'h1', ticker: 'MSFT', shares: 3, avgCost: 100 }],
     settings: { apiKey: sentinel, colorMode: 'us', chartStyle: 'line' },
     transactions: [{ id: 'buy-1', ticker: 'MSFT' }],
     updatedAt: '2026-11-30T01:00:00.000Z',
-  }).then(function (created) {
-    var localText = JSON.stringify(created.envelope);
-    var state = {
-      text: localText,
-      empty: false,
-      updatedAt: '2026-11-30T01:00:00.000Z',
-    };
-    var drive = createMockDrive();
-    var notices = [];
-    var session = DriveSync.createSession({
-      market: 'us',
-      clientId: CLIENT_ID,
-      storage: memoryStorage(),
-      canSync: function () { return true; },
-      readLocal: function () { return state.text; },
-      localSnapshot: function () {
-        return { present: !!state.text, empty: state.empty, updatedAt: state.updatedAt };
-      },
-      inspectRemote: function (text) {
-        return Vault.open('same-password', text).then(function (opened) {
-          return {
-            ok: true,
-            empty: DriveSync.portfolioEmpty(opened.payload),
-            updatedAt: opened.payload.updatedAt || '',
-          };
-        });
-      },
-      applyRemote: function (text) {
-        return Vault.open('same-password', text).then(function (opened) {
-          state.text = text;
-          state.updatedAt = opened.payload.updatedAt;
-          state.empty = DriveSync.portfolioEmpty(opened.payload);
-          state.payload = opened.payload;
-          return { ok: true };
-        });
-      },
-      prepareUpload: function () { return state.text; },
-      requestToken: function (prompt, callback) {
-        callback({ access_token: 'token-1', expires_in: 3600, scope: DriveSync.SCOPE });
-      },
-      drive: DriveSync.createDriveClient(drive.fetch),
-      onNotice: function (message, kind) { notices.push({ message: message, kind: kind }); },
+  });
+  var state = {
+    text: localText,
+    empty: false,
+    updatedAt: '2026-11-30T01:00:00.000Z',
+  };
+  var drive = createMockDrive();
+  var notices = [];
+  var session = DriveSync.createSession({
+    market: 'us',
+    clientId: CLIENT_ID,
+    storage: memoryStorage(),
+    canSync: function () { return true; },
+    readLocal: function () { return state.text; },
+    localSnapshot: function () {
+      return { present: !!state.text, empty: state.empty, updatedAt: state.updatedAt };
+    },
+    inspectRemote: function (text) {
+      var doc = DriveSync.parseUs(text);
+      if (!doc) return { ok: false };
+      return { ok: true, empty: DriveSync.portfolioEmpty(doc), updatedAt: doc.updatedAt || '' };
+    },
+    applyRemote: function (text) {
+      var doc = DriveSync.parseUs(text);
+      if (!doc) return { ok: false };
+      state.text = text;
+      state.updatedAt = doc.updatedAt;
+      state.empty = DriveSync.portfolioEmpty(doc);
+      state.payload = doc;
+      return { ok: true };
+    },
+    prepareUpload: function () { return state.text; },
+    requestToken: function (prompt, callback) {
+      callback({ access_token: 'token-1', expires_in: 3600, scope: DriveSync.SCOPE });
+    },
+    drive: DriveSync.createDriveClient(drive.fetch),
+    onNotice: function (message, kind) { notices.push({ message: message, kind: kind }); },
+  });
+  return session.connect().then(function (result) {
+    assert.strictEqual(result.action, 'upload');
+    var stored = drive.files()[0];
+    assert.strictEqual(stored.name, 'stock-tracker-us.json');
+    assert.strictEqual(stored.body, localText);
+    assert.ok(stored.body.indexOf(sentinel) !== -1);
+    assert.ok(stored.body.indexOf('MSFT') !== -1);
+    var upload = drive.calls().filter(function (call) { return call.method === 'POST'; })[0];
+    assert.ok(upload.body.indexOf('"parents":["appDataFolder"]') !== -1);
+    assert.strictEqual(upload.url.indexOf('spaces=appDataFolder') === -1, true);
+    var remoteText = DriveSync.stringifyUs({
+      holder: '王佳興',
+      holdings: [{ id: 'h2', ticker: 'AAPL', shares: 1, avgCost: 20 }],
+      settings: { apiKey: sentinel, colorMode: 'tw', chartStyle: 'candle' },
+      transactions: [],
+      updatedAt: '2026-11-30T05:00:00.000Z',
     });
-    return session.connect().then(function (result) {
-      assert.strictEqual(result.action, 'upload');
-      var stored = drive.files()[0];
-      assert.strictEqual(stored.name, 'stock-tracker-us.json');
-      assert.strictEqual(stored.body, localText);
-      assert.strictEqual(stored.body.indexOf(sentinel), -1);
-      assert.strictEqual(stored.body.indexOf('MSFT'), -1);
-      assert.strictEqual(stored.body.indexOf('王佳興'), -1);
-      var upload = drive.calls().filter(function (call) { return call.method === 'POST'; })[0];
-      assert.ok(upload.body.indexOf('"parents":["appDataFolder"]') !== -1);
-      assert.strictEqual(upload.url.indexOf('spaces=appDataFolder') === -1, true);
-      var list = drive.calls().filter(function (call) {
-        return call.method === 'GET' && call.url.indexOf('/drive/v3/files?') !== -1;
-      })[0];
-      assert.ok(list.url.indexOf('spaces=appDataFolder') !== -1);
-      return Vault.create('same-password', {
-        holder: '王佳興',
-        holdings: [{ id: 'h2', ticker: 'AAPL', shares: 1, avgCost: 20 }],
-        settings: { apiKey: sentinel, colorMode: 'tw', chartStyle: 'candle' },
-        transactions: [],
-        updatedAt: '2026-11-30T05:00:00.000Z',
-      });
-    }).then(function (remoteCreated) {
-      var remoteText = JSON.stringify(remoteCreated.envelope);
-      var file = drive.files()[0];
-      file.body = remoteText;
-      file.md5 = DriveSync.hashText(remoteText);
-      file.modifiedTime = '2026-11-30T05:00:01.000Z';
-      return Vault.create('same-password', {
-        holdings: [{ id: 'h1', ticker: 'MSFT', shares: 4, avgCost: 100 }],
-        settings: { apiKey: sentinel, colorMode: 'us', chartStyle: 'line' },
-        transactions: [{ id: 'buy-1', ticker: 'MSFT' }],
-        updatedAt: '2026-11-30T02:00:00.000Z',
-      });
-    }).then(function (olderLocal) {
-      state.text = JSON.stringify(olderLocal.envelope);
-      state.updatedAt = '2026-11-30T02:00:00.000Z';
-      return session.syncNow();
-    }).then(function (result) {
-      assert.strictEqual(result.action, 'download');
-      assert.strictEqual(result.conflict, true);
-      assert.strictEqual(state.payload.holdings[0].ticker, 'AAPL');
-      assert.strictEqual(state.payload.settings.apiKey, sentinel);
-      assert.strictEqual(state.payload.holder, '王佳興');
-      var conflict = notices.filter(function (item) { return item.kind === 'conflict'; }).pop();
-      assert.ok(conflict.message.indexOf('這台裝置和雲端都有修改') !== -1);
-      assert.ok(conflict.message.indexOf('雲端較新') !== -1);
+    var file = drive.files()[0];
+    file.body = remoteText;
+    file.md5 = DriveSync.hashText(remoteText);
+    file.modifiedTime = '2026-11-30T05:00:01.000Z';
+    state.text = DriveSync.stringifyUs({
+      holdings: [{ id: 'h1', ticker: 'MSFT', shares: 4, avgCost: 100 }],
+      settings: { apiKey: sentinel, colorMode: 'us', chartStyle: 'line' },
+      transactions: [{ id: 'buy-1', ticker: 'MSFT' }],
+      updatedAt: '2026-11-30T02:00:00.000Z',
     });
+    state.updatedAt = '2026-11-30T02:00:00.000Z';
+    return session.syncNow();
+  }).then(function (result) {
+    assert.strictEqual(result.action, 'download');
+    assert.strictEqual(result.conflict, true);
+    assert.strictEqual(state.payload.holdings[0].ticker, 'AAPL');
+    assert.strictEqual(state.payload.settings.apiKey, sentinel);
+    assert.strictEqual(state.payload.holder, '王佳興');
+    var conflict = notices.filter(function (item) { return item.kind === 'conflict'; }).pop();
+    assert.ok(conflict.message.indexOf('這台裝置和雲端都有修改') !== -1);
+    assert.ok(conflict.message.indexOf('雲端較新') !== -1);
   });
 });
 
@@ -575,34 +582,30 @@ test('這台較新時會上傳，並用中文說明兩邊都改過', function ()
     drive: DriveSync.createDriveClient(drive.fetch),
     onNotice: function (message, kind) { notices.push({ message: message, kind: kind }); },
   });
-  return Vault.create('pw', {
+  state.text = DriveSync.stringifyUs({
     holdings: [{ ticker: 'IBM', shares: 1, avgCost: 1 }],
     settings: { apiKey: '' },
     transactions: [],
     updatedAt: state.updatedAt,
-  }).then(function (created) {
-    state.text = JSON.stringify(created.envelope);
-    return session.connect();
-  }).then(function () {
+  });
+  return session.connect().then(function () {
     var first = drive.files()[0].body;
-    return Vault.create('pw', {
+    state.text = DriveSync.stringifyUs({
       holdings: [{ ticker: 'IBM', shares: 2, avgCost: 1 }],
       settings: { apiKey: '' },
       transactions: [],
       updatedAt: '2026-11-30T06:00:00.000Z',
-    }).then(function (newerLocal) {
-      state.text = JSON.stringify(newerLocal.envelope);
-      state.updatedAt = '2026-11-30T06:00:00.000Z';
-      drive.files()[0].body = first;
-      drive.files()[0].md5 = 'remote-also-changed';
-      drive.files()[0].modifiedTime = '2026-11-30T04:00:00.000Z';
-      return session.syncNow();
     });
+    state.updatedAt = '2026-11-30T06:00:00.000Z';
+    drive.files()[0].body = first;
+    drive.files()[0].md5 = 'remote-also-changed';
+    drive.files()[0].modifiedTime = '2026-11-30T04:00:00.000Z';
+    return session.syncNow();
   }).then(function (result) {
     assert.strictEqual(result.conflict, true);
     assert.strictEqual(result.action, 'upload');
     assert.strictEqual(drive.files()[0].body, state.text);
-    assert.strictEqual(drive.files()[0].body.indexOf('IBM'), -1);
+    assert.ok(drive.files()[0].body.indexOf('IBM') !== -1);
     var conflict = notices.filter(function (item) { return item.kind === 'conflict'; }).pop();
     assert.ok(conflict.message.indexOf('保留較新的這一台') !== -1);
   });
@@ -686,20 +689,19 @@ test('變更會合併成一次上傳，中斷連結後不再上傳', function ()
     clearTimer: timers.clearTimer,
     debounceMs: 1000,
   });
-  return Vault.create('pw', {
+  state.text = DriveSync.stringifyUs({
     holdings: [{ ticker: 'T', shares: 1, avgCost: 1 }],
     settings: { apiKey: '' },
     transactions: [],
     updatedAt: '2026-11-30T01:00:00.000Z',
-  }).then(function (created) {
-    state.text = JSON.stringify(created.envelope);
-    return session.connect();
-  }).then(function () {
+  });
+  return session.connect().then(function () {
     var uploadsBefore = drive.calls().filter(function (call) {
       return call.method === 'POST' || call.method === 'PATCH';
     }).length;
     var edited = JSON.parse(state.text);
-    edited.ciphertext = edited.ciphertext.slice(0, -1) + (edited.ciphertext.slice(-1) === 'A' ? 'B' : 'A');
+    edited.holdings[0].shares = 2;
+    edited.updatedAt = '2026-11-30T03:00:00.000Z';
     state.text = JSON.stringify(edited);
     session.onLocalChanged();
     session.onLocalChanged();
@@ -778,6 +780,131 @@ test('雲端密碼打不開時不會覆蓋這台', function () {
     assert.ok(notice.indexOf('沒有覆蓋這台裝置') !== -1);
     assert.strictEqual(drive.files()[0].body.indexOf('NVDA'), -1);
     assert.strictEqual(drive.files()[0].body.indexOf('AMD'), -1);
+  });
+});
+
+test('登入後先認人，游標寫進那個帳號的鍵', function () {
+  var storage = memoryStorage();
+  var seen = {};
+  var drive = createMockDrive();
+  var session;
+  session = DriveSync.createSession({
+    market: 'us',
+    clientId: CLIENT_ID,
+    storage: storage,
+    storageKey: 'stock-tracker.drive.us.acct.local',
+    canSync: function () { return true; },
+    readLocal: function () {
+      return DriveSync.stringifyUs({
+        holdings: [{ ticker: 'AAPL', shares: 1, avgCost: 1 }],
+        settings: { apiKey: '' },
+        transactions: [],
+        updatedAt: '2026-11-30T01:00:00.000Z',
+      });
+    },
+    localSnapshot: function () {
+      return { present: true, empty: false, updatedAt: '2026-11-30T01:00:00.000Z' };
+    },
+    inspectRemote: function () { return { ok: true, empty: true, updatedAt: '' }; },
+    applyRemote: function () { return { ok: true }; },
+    prepareUpload: function () {
+      return DriveSync.stringifyUs({
+        holdings: [{ ticker: 'AAPL', shares: 1, avgCost: 1 }],
+        settings: { apiKey: '' },
+        transactions: [],
+        updatedAt: '2026-11-30T01:00:00.000Z',
+      });
+    },
+    requestToken: function (prompt, callback) {
+      callback({
+        access_token: 'token-1',
+        expires_in: 3600,
+        scope: DriveSync.SCOPE + ' openid email profile',
+      });
+    },
+    fetchProfile: function () {
+      seen.fetched = true;
+      return { id: 'abc123', email: 'a@example.com', name: '王佳興', sub: 'abc123' };
+    },
+    onAccount: function (profile) {
+      seen.profile = profile;
+      session.useStorageKey('stock-tracker.drive.us.acct.abc123');
+    },
+    drive: DriveSync.createDriveClient(drive.fetch),
+  });
+  return session.connect().then(function (result) {
+    assert.strictEqual(result.ok, true);
+    assert.strictEqual(seen.fetched, true);
+    assert.strictEqual(seen.profile.id, 'abc123');
+    assert.ok(storage.get('stock-tracker.drive.us.acct.abc123'));
+    assert.strictEqual(storage.get('stock-tracker.drive.us.acct.local'), null);
+  });
+});
+
+test('舊的加密雲端檔解開後會改存成明文', function () {
+  return Vault.create('old-password', {
+    holder: '王佳興',
+    holdings: [{ ticker: 'NVDA', shares: 2, avgCost: 5 }],
+    settings: { apiKey: 'SENTINEL_API_9f3c2a7b', colorMode: 'us' },
+    transactions: [],
+    updatedAt: '2026-11-30T04:00:00.000Z',
+  }).then(function (created) {
+    var envelopeText = JSON.stringify(created.envelope);
+    var plain = DriveSync.stringifyUs(created.payload);
+    var drive = createMockDrive();
+    drive.put({
+      id: 'remote-enc',
+      name: 'stock-tracker-us.json',
+      modifiedTime: '2026-11-30T04:00:00.000Z',
+      md5: 'encrypted-md5',
+      body: envelopeText,
+    });
+    var applied = '';
+    var session = DriveSync.createSession({
+      market: 'us',
+      clientId: CLIENT_ID,
+      storage: memoryStorage(),
+      canSync: function () { return true; },
+      readLocal: function () {
+        if (applied) return applied;
+        return DriveSync.stringifyUs({
+          holdings: [],
+          settings: { apiKey: '' },
+          transactions: [],
+          updatedAt: '',
+        });
+      },
+      localSnapshot: function () {
+        return { present: true, empty: true, updatedAt: '' };
+      },
+      inspectRemote: function (text) {
+        assert.strictEqual(DriveSync.isUsEnvelope(text), true);
+        return {
+          ok: true,
+          empty: false,
+          updatedAt: '2026-11-30T04:00:00.000Z',
+          wasEnvelope: true,
+          rewrittenBody: plain,
+        };
+      },
+      applyRemote: function (text) {
+        applied = text;
+        return { ok: true };
+      },
+      prepareUpload: function () { return plain; },
+      requestToken: function (prompt, callback) {
+        callback({ access_token: 'token-1', expires_in: 3600, scope: DriveSync.SCOPE });
+      },
+      drive: DriveSync.createDriveClient(drive.fetch),
+    });
+    return session.connect().then(function (result) {
+      assert.strictEqual(result.ok, true);
+      assert.strictEqual(applied, plain);
+      assert.strictEqual(DriveSync.isUsEnvelope(drive.files()[0].body), false);
+      assert.ok(drive.files()[0].body.indexOf('NVDA') !== -1);
+      assert.ok(drive.files()[0].body.indexOf('SENTINEL_API_9f3c2a7b') !== -1);
+      assert.strictEqual(JSON.parse(drive.files()[0].body).encrypted, false);
+    });
   });
 });
 

@@ -383,7 +383,7 @@ test('台股頁只有儲存閘門會碰到 localStorage', function () {
   var app = fs.readFileSync(path.join(__dirname, '..', 'tw', 'app.js'), 'utf8');
   assert.deepStrictEqual(app.match(/localStorage\.getItem/g), ['localStorage.getItem']);
   assert.deepStrictEqual(app.match(/localStorage\.setItem/g), ['localStorage.setItem']);
-  assert.strictEqual(app.indexOf('localStorage.removeItem'), -1);
+  assert.deepStrictEqual(app.match(/localStorage\.removeItem/g), ['localStorage.removeItem']);
   assert.ok(app.indexOf('TwShare.guardStorage') !== -1);
   assert.ok(app.indexOf('TwShare.peekHash') !== -1);
   var shown = app.indexOf('function decodeAndShow');

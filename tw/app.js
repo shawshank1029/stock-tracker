@@ -2,40 +2,20 @@
  * tw/app.js
  * 台股頁的按鈕、表格和 localStorage。
  * 股數與均價在 holdings.js，查價在 prices.js。
- * 鍵名都帶 stock-tracker.tw.，不會讀到或蓋掉美股那一頁。
- *
- *   stock-tracker.tw.holdings     持股
- *   stock-tracker.tw.holder       持有人（跟持股一起同步；這一頁沒有密碼）
- *   stock-tracker.tw.updatedAt    上次修改時間，用來和雲端比較
- *   stock-tracker.tw.quotes       上次股價，以及今天是否已經查過
- *   stock-tracker.tw.months       上市個股的每月日線
- *   stock-tracker.tw.indexMonths  加權指數的每月日線
- *   stock-tracker.tw.series       上櫃（或備用）的一年日線
- *   stock-tracker.tw.names        代號對照的名稱與市場
- *   stock-tracker.tw.sort         排序
- *   stock-tracker.tw.chart        個股圖的區間和折線或 K 線
- *   stock-tracker.tw.indexView    大盤頁籤和區間
- *   stock-tracker.tw.csvOpen      持股 CSV 是否展開（"1" 展開，其餘收合）
+ * 鍵名依 Google 帳號分開（accounts.js），舊的 stock-tracker.tw.* 只在第一次登入時搬過去。
+ * 不會讀到或蓋掉美股那一頁。
  *
  * 分享連結的資料放在網址 #share= 後面，不會送給伺服器。
- * 打開分享連結時是唯讀：不讀也不寫上面這些 stock-tracker.tw. 鍵，
- * 也不讀寫 stock-tracker.drive.，不會掛上 Google 雲端硬碟。
+ * 打開分享連結時是唯讀：不讀也不寫 stock-tracker.tw. 與 stock-tracker.drive.，
+ * 也不會掛上 Google 雲端硬碟。
  */
 (function () {
   'use strict';
 
-  var HOLDINGS_KEY = 'stock-tracker.tw.holdings';
-  var HOLDER_KEY = 'stock-tracker.tw.holder';
-  var UPDATED_KEY = 'stock-tracker.tw.updatedAt';
-  var QUOTES_KEY = 'stock-tracker.tw.quotes';
-  var MONTHS_KEY = 'stock-tracker.tw.months';
-  var INDEX_MONTHS_KEY = 'stock-tracker.tw.indexMonths';
-  var SERIES_KEY = 'stock-tracker.tw.series';
-  var NAMES_KEY = 'stock-tracker.tw.names';
-  var SORT_KEY = 'stock-tracker.tw.sort';
-  var CHART_KEY = 'stock-tracker.tw.chart';
-  var INDEX_VIEW_KEY = 'stock-tracker.tw.indexView';
-  var CSV_OPEN_KEY = 'stock-tracker.tw.csvOpen';
+  var accountId = Accounts.LOCAL_ID;
+  var activeKeys = Accounts.keysFor('tw', accountId);
+  var pendingDisplayName = '';
+  var logoutChoice = null;
 
   var state = {
     holdings: [],
@@ -73,6 +53,7 @@
   var savedHolder = '';
   var driveSession = null;
   var shareMode = false;
+  var quoteEpoch = 0;
   var shareGeneratedAt = '';
   var shareError = '';
   var toastTimer = null;
@@ -93,6 +74,9 @@
       setItem: function (key, value) {
         localStorage.setItem(key, value);
       },
+      removeItem: function (key) {
+        localStorage.removeItem(key);
+      },
     };
   }
 
@@ -108,6 +92,20 @@
     var wrote = guardedStorage.set(key, value);
     if (!wrote && shareMode && TwShare.isProtectedKey(key)) return true;
     return wrote;
+  }
+
+  function storageRemove(key) {
+    if (!guardedStorage.remove) return false;
+    return guardedStorage.remove(key);
+  }
+
+  function accountStore() {
+    return { get: storageGet, set: storageSet, remove: storageRemove };
+  }
+
+  function activateAccount(id) {
+    accountId = id || Accounts.LOCAL_ID;
+    activeKeys = Accounts.keysFor('tw', accountId);
   }
 
   function readJson(key) {
@@ -180,7 +178,7 @@
   }
 
   function loadHoldings() {
-    var data = readJson(HOLDINGS_KEY);
+    var data = readJson(activeKeys.holdings);
     if (!Array.isArray(data)) return [];
     var result = [];
     var seen = {};
@@ -205,12 +203,12 @@
 
   function touchUpdated() {
     state.savedUpdatedAt = new Date().toISOString();
-    storageSet(UPDATED_KEY, state.savedUpdatedAt);
+    storageSet(activeKeys.updatedAt, state.savedUpdatedAt);
   }
 
   function persistHoldings() {
     if (shareMode) return;
-    if (!storageSet(HOLDINGS_KEY, JSON.stringify(state.holdings))) {
+    if (!storageSet(activeKeys.holdings, JSON.stringify(state.holdings))) {
       setStatus('瀏覽器沒有把清單存下來（可能是無痕模式）。重新整理後持股會消失。');
       return;
     }
@@ -235,7 +233,7 @@
     state.holder = next;
     renderHolder({ force: !focused });
     if (next === savedHolder) return;
-    if (!storageSet(HOLDER_KEY, state.holder)) {
+    if (!storageSet(activeKeys.holder, state.holder)) {
       setStatus('瀏覽器沒有把持有人存下來（可能是無痕模式）。');
       return;
     }
@@ -254,10 +252,10 @@
   }
 
   function loadHolder() {
-    var raw = storageGet(HOLDER_KEY);
+    var raw = storageGet(activeKeys.holder);
     state.holder = DriveSync.cleanHolder(typeof raw === 'string' ? raw : '');
     savedHolder = state.holder;
-    var updated = storageGet(UPDATED_KEY);
+    var updated = storageGet(activeKeys.updatedAt);
     state.savedUpdatedAt = typeof updated === 'string' ? updated : '';
   }
 
@@ -284,17 +282,115 @@
   function applyTwCloud(text) {
     var doc = DriveSync.parseTw(text);
     if (!doc) return { ok: false, error: 'corrupt' };
-    if (!storageSet(HOLDINGS_KEY, JSON.stringify(doc.holdings))) return { ok: false, error: 'storage' };
+    if (!storageSet(activeKeys.holdings, JSON.stringify(doc.holdings))) return { ok: false, error: 'storage' };
     state.holdings = loadHoldings();
     state.holder = doc.holder || '';
     savedHolder = state.holder;
     state.savedUpdatedAt = doc.updatedAt || '';
-    storageSet(HOLDER_KEY, state.holder);
-    if (state.savedUpdatedAt) storageSet(UPDATED_KEY, state.savedUpdatedAt);
+    storageSet(activeKeys.holder, state.holder);
+    if (state.savedUpdatedAt) storageSet(activeKeys.updatedAt, state.savedUpdatedAt);
     renderHolder({ force: true });
     render();
     syncCsvEditor(true);
+    maybeDefaultHolder();
     return { ok: true };
+  }
+
+  function showAccountLabel(profile) {
+    var node = byId('drive-account');
+    if (!profile || !profile.id || profile.id === Accounts.LOCAL_ID) {
+      node.textContent = '尚未連結 Google。這台瀏覽器上的清單會在第一次連結時歸到那個帳號，之後換帳號就會分開。';
+      return;
+    }
+    var who = profile.email || profile.name || '這個 Google 帳號';
+    node.textContent = '目前這台瀏覽器顯示的是「' + who + '」的台股。換一個 Google 帳號登入會改看那個人的持股，不會混在一起。';
+  }
+
+  function maybeDefaultHolder() {
+    if (shareMode || !pendingDisplayName) return false;
+    var next = Accounts.holderOrDefault(state.holder, pendingDisplayName);
+    if (!next || next === state.holder) return false;
+    state.holder = next;
+    savedHolder = next;
+    persistHolder();
+    return true;
+  }
+
+  function reloadTwView() {
+    state.holdings = loadHoldings();
+    loadHolder();
+    loadQuotesBundle();
+    state.months = loadMap(activeKeys.months);
+    state.indexMonths = loadMap(activeKeys.indexMonths);
+    state.series = loadMap(activeKeys.series);
+    loadNames();
+    state.sort = loadSort();
+    loadChartPrefs();
+    loadIndexView();
+    maybeDefaultHolder();
+    render();
+    renderHolder({ force: true });
+    syncCsvEditor(true);
+    setCsvOpen(loadCsvOpen());
+  }
+
+  function switchAccount(profile) {
+    if (!profile || !profile.id) return;
+    pendingDisplayName = profile.name || '';
+    Accounts.writeSession(accountStore(), 'tw', profile);
+    showAccountLabel(profile);
+    if (profile.id === accountId) {
+      maybeDefaultHolder();
+      renderHolder({ force: true });
+      return;
+    }
+    if (holderTimer) {
+      clearTimeout(holderTimer);
+      holderTimer = null;
+      persistHolder();
+    }
+    quoteEpoch += 1;
+    state.loadingPrices = false;
+    state.selectedId = null;
+    activateAccount(profile.id);
+    if (driveSession && driveSession.useStorageKey) driveSession.useStorageKey(activeKeys.drive);
+    Accounts.adoptLegacyPlaintext(accountStore(), 'tw', accountId);
+    Accounts.adoptLocalBucket(accountStore(), 'tw', accountId);
+    reloadTwView();
+    if (state.holdings.length) refreshQuotes(false);
+  }
+
+  function clearCurrentAccount() {
+    Accounts.clearAccount(accountStore(), 'tw', accountId);
+    Accounts.clearSession(accountStore(), 'tw');
+    pendingDisplayName = '';
+    quoteEpoch += 1;
+    state.loadingPrices = false;
+    activateAccount(Accounts.LOCAL_ID);
+    state.holdings = [];
+    state.holder = '';
+    savedHolder = '';
+    state.savedUpdatedAt = '';
+    state.quotes = {};
+    reloadTwView();
+    showAccountLabel(null);
+    setStatus('已清除這個帳號在這台瀏覽器的資料。雲端那一份還在。');
+  }
+
+  function confirmDisconnect(done) {
+    logoutChoice = done;
+    byId('logout-account').textContent = pendingDisplayName
+      ? '要清除這台瀏覽器裡「' + pendingDisplayName + '」的本機資料嗎？雲端硬碟裡的那一份不會刪除。'
+      : '要清除這台瀏覽器裡這個 Google 帳號的本機資料嗎？雲端硬碟裡的那一份不會刪除。';
+    byId('logout-dialog').showModal();
+  }
+
+  function finishLogout(choice) {
+    var done = logoutChoice;
+    logoutChoice = null;
+    var dialog = byId('logout-dialog');
+    if (dialog.open) dialog.close();
+    if (done) done(choice || 'cancel');
   }
 
   function mountDrive() {
@@ -304,9 +400,9 @@
     driveSession = DriveSync.mount({
       market: 'tw',
       clientId: clientId,
-      storage: { get: storageGet, set: storageSet, remove: function () {} },
-      storageKey: 'stock-tracker.drive.tw',
-      canSync: function () { return true; },
+      storage: accountStore(),
+      storageKey: activeKeys.drive,
+      canSync: function () { return !shareMode; },
       readLocal: twCloudBody,
       localSnapshot: function () {
         return {
@@ -321,12 +417,15 @@
         if (!state.savedUpdatedAt) touchUpdated();
         return twCloudBody();
       },
+      onAccount: function (profile) { switchAccount(profile); },
+      confirmDisconnect: confirmDisconnect,
+      onClearLocal: clearCurrentAccount,
       onMirror: function (message) { setStatus(message); },
     });
   }
 
   function loadQuotesBundle() {
-    var data = readJson(QUOTES_KEY);
+    var data = readJson(activeKeys.quotes);
     var quotes = {};
     if (!data || typeof data !== 'object') return;
     var source = data.quotes && typeof data.quotes === 'object' ? data.quotes : data;
@@ -368,7 +467,7 @@
         source: quote.source || '',
       };
     });
-    storageSet(QUOTES_KEY, JSON.stringify({
+    storageSet(activeKeys.quotes, JSON.stringify({
       savedDay: state.quoteCheckedDay,
       checkedHour: state.quoteCheckedHour,
       quotes: saved,
@@ -386,7 +485,7 @@
   }
 
   function loadNames() {
-    var data = readJson(NAMES_KEY);
+    var data = readJson(activeKeys.names);
     if (!data || typeof data !== 'object') return;
     state.names = {
       savedDay: typeof data.savedDay === 'string' ? data.savedDay : '',
@@ -395,7 +494,7 @@
   }
 
   function loadSort() {
-    var data = readJson(SORT_KEY);
+    var data = readJson(activeKeys.sort);
     var allowed = {
       ticker: true, shares: true, avgCost: true, price: true, volume: true,
       market: true, cost: true, pl: true, plPct: true,
@@ -407,25 +506,25 @@
   }
 
   function loadChartPrefs() {
-    var data = readJson(CHART_KEY);
+    var data = readJson(activeKeys.chart);
     if (!data) return;
     if (data.range === '1m' || data.range === '6m' || data.range === '1y') state.range = data.range;
     if (data.style === 'candle' || data.style === 'line') state.chartStyle = data.style;
   }
 
   function persistChartPrefs() {
-    storageSet(CHART_KEY, JSON.stringify({ range: state.range, style: state.chartStyle }));
+    storageSet(activeKeys.chart, JSON.stringify({ range: state.range, style: state.chartStyle }));
   }
 
   function loadIndexView() {
-    var data = readJson(INDEX_VIEW_KEY);
+    var data = readJson(activeKeys.indexView);
     if (!data) return;
     if (data.tab === 'vix' || data.tab === 'taiex') state.indexTab = data.tab;
     if (data.range === '1m' || data.range === '6m' || data.range === '1y') state.indexRange = data.range;
   }
 
   function persistIndexView() {
-    storageSet(INDEX_VIEW_KEY, JSON.stringify({ tab: state.indexTab, range: state.indexRange }));
+    storageSet(activeKeys.indexView, JSON.stringify({ tab: state.indexTab, range: state.indexRange }));
   }
 
   function priceOf(ticker) {
@@ -742,6 +841,7 @@
   }
 
   async function refreshQuotes(manual) {
+    var epoch = quoteEpoch;
     var list = state.holdings.map(function (item) { return item.ticker; });
     if (!list.length) {
       if (manual) setStatus('還沒有持股可以更新。');
@@ -757,6 +857,7 @@
     var listed = { byCode: {} };
     try {
       var snapshot = await TwPrices.fetchListedSnapshot();
+      if (epoch !== quoteEpoch) return;
       if (snapshot.error && !Object.keys(snapshot.byCode).length) listedError = snapshot.error;
       else listed = snapshot;
     } catch (error) {
@@ -792,6 +893,7 @@
       }
       setStatus('上市行情已讀取。正在查其餘 ' + (i + 1) + '/' + pending.length + '（' + code + '）…');
       var series = await TwPrices.fetchFinMindPrices(code, TwPrices.rangeStart('1y', today));
+      if (epoch !== quoteEpoch) return;
       if (series.limited) {
         limited = series.error;
         if (!state.quotes[code]) state.quotes[code] = { error: series.error };
@@ -853,15 +955,15 @@
   }
 
   function persistSeries() {
-    storageSet(SERIES_KEY, JSON.stringify(state.series));
+    storageSet(activeKeys.series, JSON.stringify(state.series));
   }
 
   function persistMonths() {
-    storageSet(MONTHS_KEY, JSON.stringify(state.months));
+    storageSet(activeKeys.months, JSON.stringify(state.months));
   }
 
   function persistIndexMonths() {
-    storageSet(INDEX_MONTHS_KEY, JSON.stringify(state.indexMonths));
+    storageSet(activeKeys.indexMonths, JSON.stringify(state.indexMonths));
   }
 
   function drawChart(points) {
@@ -1108,7 +1210,7 @@
     var result = await TwPrices.fetchFinMindNames();
     if (result.limited || result.error || !Object.keys(result.map).length) return;
     state.names = { savedDay: TwPrices.taipeiToday(), map: result.map };
-    storageSet(NAMES_KEY, JSON.stringify(state.names));
+    storageSet(activeKeys.names, JSON.stringify(state.names));
     applyNames();
   }
 
@@ -1227,7 +1329,7 @@
   }
 
   function loadCsvOpen() {
-    return storageGet(CSV_OPEN_KEY) === '1';
+    return storageGet(activeKeys.csvOpen) === '1';
   }
 
   // 收合時只留標題列。展開或收合都會記住，而且不會改到美股頁的同一項設定。
@@ -1241,7 +1343,7 @@
     body.hidden = !state.csvOpen;
     button.setAttribute('aria-expanded', state.csvOpen ? 'true' : 'false');
     button.querySelector('.csv-toggle-word').textContent = state.csvOpen ? '收合' : '展開';
-    storageSet(CSV_OPEN_KEY, state.csvOpen ? '1' : '0');
+    storageSet(activeKeys.csvOpen, state.csvOpen ? '1' : '0');
   }
 
   function syncCsvEditor(force) {
@@ -1554,6 +1656,16 @@
     });
     byId('refresh-btn').addEventListener('click', function () { refreshQuotes(true); });
     byId('share-btn').addEventListener('click', copyShareLink);
+    byId('share-copy').addEventListener('click', copyShownShareLink);
+    byId('logout-clear').addEventListener('click', function () { finishLogout('clear'); });
+    byId('logout-keep').addEventListener('click', function () { finishLogout('keep'); });
+    byId('logout-cancel').addEventListener('click', function () { finishLogout('cancel'); });
+    byId('logout-dialog').addEventListener('close', function () {
+      if (!logoutChoice) return;
+      var done = logoutChoice;
+      logoutChoice = null;
+      done('cancel');
+    });
     byId('template-btn').addEventListener('click', downloadTemplate);
     byId('import-btn').addEventListener('click', function () { byId('csv-file').click(); });
     byId('csv-file').addEventListener('change', async function (event) {
@@ -1626,18 +1738,18 @@
       var key = button.dataset.sort;
       if (state.sort.key === key) state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
       else state.sort = { key: key, dir: 'asc' };
-      storageSet(SORT_KEY, JSON.stringify(state.sort));
+      storageSet(activeKeys.sort, JSON.stringify(state.sort));
       renderHoldings();
     });
     byId('sort-key').addEventListener('change', function () {
       state.sort = { key: byId('sort-key').value, dir: 'asc' };
-      storageSet(SORT_KEY, JSON.stringify(state.sort));
+      storageSet(activeKeys.sort, JSON.stringify(state.sort));
       renderHoldings();
     });
     byId('sort-flip').addEventListener('click', function () {
       if (!state.sort.key) return;
       state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
-      storageSet(SORT_KEY, JSON.stringify(state.sort));
+      storageSet(activeKeys.sort, JSON.stringify(state.sort));
       renderHoldings();
     });
 
@@ -1719,17 +1831,39 @@
     }, 2600);
   }
 
-  function hideShareFallback() {
-    byId('share-fallback').hidden = true;
-    byId('share-url-box').value = '';
+  function showShareResult(url) {
+    var box = byId('share-url-box');
+    box.value = url;
+    byId('share-result').hidden = false;
+    byId('share-result-note').textContent = '分享連結已產生。下面這段可以轉貼；按「複製」會再複製一次。';
   }
 
-  function showShareFallback(url) {
-    var input = byId('share-url-box');
-    input.value = url;
-    byId('share-fallback').hidden = false;
-    input.focus();
-    input.select();
+  function copyPlainText(text) {
+    var clipboard = navigator.clipboard;
+    if (clipboard && window.isSecureContext && clipboard.writeText) {
+      return clipboard.writeText(text).then(function () { return true; }, function () {
+        return copyWithSelection(text);
+      });
+    }
+    return Promise.resolve(copyWithSelection(text));
+  }
+
+  function copyWithSelection(text) {
+    var box = byId('share-url-box');
+    box.value = text;
+    box.focus();
+    box.select();
+    try { box.setSelectionRange(0, box.value.length); } catch (error) { /* 舊版 Safari */ }
+    try { return document.execCommand('copy'); } catch (error) { return false; }
+  }
+
+  function copyShownShareLink() {
+    var url = byId('share-url-box').value;
+    if (!url) return;
+    copyPlainText(url).then(function (ok) {
+      if (ok) showToast('已複製分享連結');
+      else byId('share-result-note').textContent = '無法自動複製。連結已選取，請長按後按「拷貝」。';
+    });
   }
 
   function copyShareLink() {
@@ -1742,16 +1876,10 @@
       generatedAt: new Date().toISOString(),
     }).then(function (token) {
       var url = TwShare.buildUrl(location.href, token);
-      var clipboard = navigator.clipboard;
-      if (!clipboard || !window.isSecureContext || !clipboard.writeText) {
-        showShareFallback(url);
-        return;
-      }
-      return clipboard.writeText(url).then(function () {
-        hideShareFallback();
-        showToast('已複製分享連結');
-      }, function () {
-        showShareFallback(url);
+      showShareResult(url);
+      return copyPlainText(url).then(function (ok) {
+        if (ok) showToast('已複製分享連結');
+        else byId('share-result-note').textContent = '無法自動複製。請按「複製」，或直接選取下面的連結。';
       });
     }).catch(function (error) {
       setStatus(error && error.message ? error.message : '無法產生分享連結。');
@@ -1798,12 +1926,19 @@
   }
 
   function startNormal() {
+    var session = Accounts.readSession(accountStore(), 'tw');
+    activateAccount(session ? session.id : Accounts.LOCAL_ID);
+    if (session && session.name) pendingDisplayName = session.name;
+    showAccountLabel(session);
+    Accounts.adoptLegacyPlaintext(accountStore(), 'tw', accountId);
+    if (accountId !== Accounts.LOCAL_ID) Accounts.adoptLocalBucket(accountStore(), 'tw', accountId);
     state.holdings = loadHoldings();
     loadHolder();
+    maybeDefaultHolder();
     loadQuotesBundle();
-    state.months = loadMap(MONTHS_KEY);
-    state.indexMonths = loadMap(INDEX_MONTHS_KEY);
-    state.series = loadMap(SERIES_KEY);
+    state.months = loadMap(activeKeys.months);
+    state.indexMonths = loadMap(activeKeys.indexMonths);
+    state.series = loadMap(activeKeys.series);
     loadNames();
     state.sort = loadSort();
     loadChartPrefs();
