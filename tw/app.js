@@ -16,6 +16,10 @@
  *   stock-tracker.tw.chart        個股圖的區間和折線或 K 線
  *   stock-tracker.tw.indexView    大盤頁籤和區間
  *   stock-tracker.tw.csvOpen      持股 CSV 是否展開（"1" 展開，其餘收合）
+ *
+ * 分享連結的資料放在網址 #share= 後面，不會送給伺服器。
+ * 打開分享連結時是唯讀：不讀也不寫上面這些 stock-tracker.tw. 鍵，
+ * 也不讀寫 stock-tracker.drive.，不會掛上 Google 雲端硬碟。
  */
 (function () {
   'use strict';
@@ -68,6 +72,10 @@
   var holderTimer = null;
   var savedHolder = '';
   var driveSession = null;
+  var shareMode = false;
+  var shareGeneratedAt = '';
+  var shareError = '';
+  var toastTimer = null;
 
   function byId(id) {
     var node = document.getElementById(id);
@@ -75,17 +83,31 @@
     return node;
   }
 
+  // 真正碰到 localStorage 的只有這裡。分享檢視會先把 shareMode 設成 true，
+  // 閘門就不會讀寫 stock-tracker.tw.* 與 stock-tracker.drive.*。
+  function browserStorage() {
+    return {
+      getItem: function (key) {
+        try { return localStorage.getItem(key); } catch (error) { return null; }
+      },
+      setItem: function (key, value) {
+        localStorage.setItem(key, value);
+      },
+    };
+  }
+
+  var guardedStorage = TwShare.guardStorage(browserStorage(), {
+    shareMode: function () { return shareMode; },
+  });
+
   function storageGet(key) {
-    try { return localStorage.getItem(key); } catch (error) { return null; }
+    return guardedStorage.get(key);
   }
 
   function storageSet(key, value) {
-    try {
-      localStorage.setItem(key, value);
-      return true;
-    } catch (error) {
-      return false;
-    }
+    var wrote = guardedStorage.set(key, value);
+    if (!wrote && shareMode && TwShare.isProtectedKey(key)) return true;
+    return wrote;
   }
 
   function readJson(key) {
@@ -187,6 +209,7 @@
   }
 
   function persistHoldings() {
+    if (shareMode) return;
     if (!storageSet(HOLDINGS_KEY, JSON.stringify(state.holdings))) {
       setStatus('瀏覽器沒有把清單存下來（可能是無痕模式）。重新整理後持股會消失。');
       return;
@@ -206,6 +229,7 @@
   }
 
   function persistHolder() {
+    if (shareMode) return;
     var next = DriveSync.cleanHolder(state.holder);
     var focused = document.activeElement === byId('holder-name');
     state.holder = next;
@@ -221,6 +245,7 @@
   }
 
   function scheduleHolderSave() {
+    if (shareMode) return;
     if (holderTimer) clearTimeout(holderTimer);
     holderTimer = setTimeout(function () {
       holderTimer = null;
@@ -273,6 +298,7 @@
   }
 
   function mountDrive() {
+    if (shareMode) return;
     if (typeof DriveSync === 'undefined') return;
     var clientId = typeof GOOGLE_CLIENT_ID === 'string' ? GOOGLE_CLIENT_ID : '';
     driveSession = DriveSync.mount({
@@ -413,6 +439,14 @@
   }
 
   function renderSummary() {
+    if (shareMode && shareError) {
+      setPlainFigure('sum-market', '—');
+      setPlainFigure('sum-cost', '—');
+      setPlainFigure('sum-pl', '—');
+      setPlainFigure('sum-pct', '—');
+      byId('sum-note').textContent = '';
+      return;
+    }
     var summary = Portfolio.summarize(state.holdings, priceOf);
     byId('sum-cost').textContent = formatMoney(summary.totalCost);
     byId('sum-cost').className = 'figure';
@@ -501,7 +535,7 @@
     tr.appendChild(cell('總成本', formatMoney(stats.cost)));
     tr.appendChild(plCell('損益', stats.pl, false));
     tr.appendChild(plCell('損益%', stats.plPct, true));
-    tr.appendChild(actionsCell());
+    if (!shareMode) tr.appendChild(actionsCell());
     return tr;
   }
 
@@ -586,9 +620,10 @@
       body.appendChild(renderHoldingRow(holding));
     });
     renderSortIndicators();
-    var empty = state.holdings.length === 0;
-    byId('holdings-table').hidden = empty;
-    byId('empty-state').hidden = !empty;
+    var empty = state.holdings.length === 0 || !!(shareMode && shareError);
+    if (shareMode && !shareError) byId('empty-state').textContent = '這份分享沒有持股。';
+    byId('holdings-table').hidden = state.holdings.length === 0;
+    byId('empty-state').hidden = state.holdings.length !== 0 || !!(shareMode && shareError);
     byId('holdings-hint').hidden = empty;
     byId('sort-bar').hidden = empty;
     byId('holdings-count').textContent = empty ? '' : '（' + state.holdings.length + '）';
@@ -1099,6 +1134,7 @@
   }
 
   function openAdd() {
+    if (shareMode) return;
     byId('add-error').textContent = '';
     byId('add-form').reset();
     byId('add-dialog').showModal();
@@ -1106,6 +1142,7 @@
   }
 
   function openBuy(id) {
+    if (shareMode) return;
     var holding = findHolding(id);
     if (!holding) return;
     state.buyId = id;
@@ -1118,6 +1155,7 @@
   }
 
   function openSell(id) {
+    if (shareMode) return;
     var holding = findHolding(id);
     if (!holding) return;
     state.sellId = id;
@@ -1133,6 +1171,7 @@
   }
 
   function openEdit(id) {
+    if (shareMode) return;
     var holding = findHolding(id);
     if (!holding) return;
     state.editId = id;
@@ -1161,6 +1200,7 @@
   }
 
   async function deleteHolding(id) {
+    if (shareMode) return;
     var holding = findHolding(id);
     if (!holding) return;
     var ok = await askConfirm('確定刪除 ' + holding.ticker + '？刪掉後只能再自己新增，這個網站沒有雲端備份。');
@@ -1192,6 +1232,7 @@
 
   // 收合時只留標題列。展開或收合都會記住，而且不會改到美股頁的同一項設定。
   function setCsvOpen(open) {
+    if (shareMode) return;
     state.csvOpen = !!open;
     var panel = byId('csv-panel');
     var body = byId('csv-body');
@@ -1339,11 +1380,13 @@
 
   function bindEvents() {
     byId('holder-name').addEventListener('input', function () {
+      if (shareMode) return;
       state.holder = byId('holder-name').value;
       renderHolder();
       scheduleHolderSave();
     });
     byId('holder-name').addEventListener('change', function () {
+      if (shareMode) return;
       if (holderTimer) {
         clearTimeout(holderTimer);
         holderTimer = null;
@@ -1356,6 +1399,7 @@
     byId('add-cancel').addEventListener('click', function () { byId('add-dialog').close(); });
     byId('add-form').addEventListener('submit', function (event) {
       event.preventDefault();
+      if (shareMode) return;
       var ticker = byId('add-ticker').value;
       var shares = readNumber(byId('add-shares').value);
       var cost = readNumber(byId('add-cost').value);
@@ -1381,6 +1425,7 @@
     byId('buy-cancel').addEventListener('click', function () { byId('buy-dialog').close(); });
     byId('buy-form').addEventListener('submit', function (event) {
       event.preventDefault();
+      if (shareMode) return;
       var holding = findHolding(state.buyId);
       if (!holding) return;
       var shares = readNumber(byId('buy-shares').value);
@@ -1410,6 +1455,7 @@
     byId('sell-cancel').addEventListener('click', function () { byId('sell-dialog').close(); });
     byId('sell-form').addEventListener('submit', function (event) {
       event.preventDefault();
+      if (shareMode) return;
       var holding = findHolding(state.sellId);
       if (!holding) return;
       var shares = readNumber(byId('sell-shares').value);
@@ -1452,6 +1498,7 @@
     byId('edit-cancel').addEventListener('click', function () { byId('edit-dialog').close(); });
     byId('edit-form').addEventListener('submit', function (event) {
       event.preventDefault();
+      if (shareMode) return;
       var holding = findHolding(state.editId);
       if (!holding) return;
       var shares = readNumber(byId('edit-shares').value);
@@ -1490,6 +1537,7 @@
       var button = event.target.closest('button[data-action]');
       if (button) {
         var action = button.dataset.action;
+        if (shareMode && action !== 'chart') return;
         var id = row.dataset.id;
         if (action === 'buy') openBuy(id);
         else if (action === 'sell') openSell(id);
@@ -1505,9 +1553,14 @@
       setCsvOpen(!state.csvOpen);
     });
     byId('refresh-btn').addEventListener('click', function () { refreshQuotes(true); });
+    byId('share-btn').addEventListener('click', copyShareLink);
     byId('template-btn').addEventListener('click', downloadTemplate);
     byId('import-btn').addEventListener('click', function () { byId('csv-file').click(); });
     byId('csv-file').addEventListener('change', async function (event) {
+      if (shareMode) {
+        event.target.value = '';
+        return;
+      }
       var file = event.target.files && event.target.files[0];
       event.target.value = '';
       if (!file) return;
@@ -1530,6 +1583,7 @@
       setStatus('已還原成目前儲存的持股。');
     });
     byId('csv-apply').addEventListener('click', function () {
+      if (shareMode) return;
       var text = byId('csv-text').value;
       if (text.length > 1000000) {
         setStatus('文字太長了，請只保留持股清單。');
@@ -1547,6 +1601,7 @@
     byId('import-cancel').addEventListener('click', function () { byId('import-dialog').close(); });
     byId('import-form').addEventListener('submit', function (event) {
       event.preventDefault();
+      if (shareMode) return;
       var importMode = selectedImportMode();
       var prepared = TwHoldings.prepareImport(state.importText);
       var validRows = (prepared.rows || []).filter(function (row) { return row.errors.length === 0; });
@@ -1621,7 +1676,128 @@
     });
   }
 
-  function init() {
+  function hideShareEditing() {
+    ['holder-row', 'drive-panel', 'csv-panel', 'add-open', 'template-btn', 'import-btn'].forEach(function (id) {
+      byId(id).hidden = true;
+    });
+    byId('holder-name').disabled = true;
+    byId('csv-text').readOnly = true;
+    var head = document.querySelector('#holdings-table thead .col-actions');
+    if (head) head.hidden = true;
+  }
+
+  function showShareBanner() {
+    byId('share-banner').hidden = false;
+    var stamp = shareGeneratedAt ? TwShare.formatStamp(shareGeneratedAt) : '';
+    byId('share-banner-text').textContent = stamp ? '分享檢視・資料時間 ' + stamp : '分享檢視';
+    var err = byId('share-error');
+    if (shareError) {
+      err.hidden = false;
+      err.textContent = shareError;
+    } else {
+      err.hidden = true;
+      err.textContent = '';
+    }
+    var lede = document.querySelector('header .lede');
+    if (lede) {
+      lede.textContent = '這是一份唯讀分享。股價、總市值、損益和加權指數會用公開資料更新，不會改到你自己的台股清單。';
+    }
+    var notes = document.querySelectorAll('.site-footer p');
+    if (notes.length) {
+      notes[notes.length - 1].textContent = '分享檢視不會讀取或寫入這台瀏覽器的台股清單（鍵名 stock-tracker.tw.），也不會連結 Google 雲端硬碟。';
+    }
+    if (shareError) byId('share-btn').disabled = true;
+  }
+
+  function showToast(message) {
+    var toast = byId('toast');
+    toast.textContent = message;
+    toast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toast.hidden = true;
+    }, 2600);
+  }
+
+  function hideShareFallback() {
+    byId('share-fallback').hidden = true;
+    byId('share-url-box').value = '';
+  }
+
+  function showShareFallback(url) {
+    var input = byId('share-url-box');
+    input.value = url;
+    byId('share-fallback').hidden = false;
+    input.focus();
+    input.select();
+  }
+
+  function copyShareLink() {
+    if (shareMode && shareError) return;
+    var button = byId('share-btn');
+    button.disabled = true;
+    TwShare.encodeShare({
+      holder: state.holder,
+      holdings: state.holdings,
+      generatedAt: new Date().toISOString(),
+    }).then(function (token) {
+      var url = TwShare.buildUrl(location.href, token);
+      var clipboard = navigator.clipboard;
+      if (!clipboard || !window.isSecureContext || !clipboard.writeText) {
+        showShareFallback(url);
+        return;
+      }
+      return clipboard.writeText(url).then(function () {
+        hideShareFallback();
+        showToast('已複製分享連結');
+      }, function () {
+        showShareFallback(url);
+      });
+    }).catch(function (error) {
+      setStatus(error && error.message ? error.message : '無法產生分享連結。');
+    }).then(function () {
+      if (!(shareMode && shareError)) button.disabled = false;
+    });
+  }
+
+  function decodeAndShow(token) {
+    TwShare.decodeShare(token).then(function (decoded) {
+      if (!decoded.ok) {
+        shareError = decoded.error || TwShare.GENERIC_ERROR;
+        state.holdings = [];
+        state.holder = '';
+        shareGeneratedAt = '';
+      } else {
+        shareError = '';
+        state.holdings = decoded.holdings;
+        state.holder = decoded.holder;
+        shareGeneratedAt = decoded.generatedAt;
+      }
+      showShareBanner();
+      render();
+      renderHolder({ force: true });
+      if (shareError) {
+        setStatus(shareError);
+        if (state.indexTab === 'taiex') loadIndex();
+        return;
+      }
+      var quoteJob = state.holdings.length && shouldAutoRefresh() ? refreshQuotes(false) : Promise.resolve();
+      quoteJob.then(function () {
+        if (state.indexTab === 'taiex') loadIndex();
+      });
+      ensureNames();
+    }).catch(function () {
+      shareError = TwShare.GENERIC_ERROR;
+      state.holdings = [];
+      state.holder = '';
+      showShareBanner();
+      render();
+      renderHolder({ force: true });
+      setStatus(shareError);
+    });
+  }
+
+  function startNormal() {
     state.holdings = loadHoldings();
     loadHolder();
     loadQuotesBundle();
@@ -1646,6 +1822,21 @@
       if (state.indexTab === 'taiex') loadIndex();
     });
     ensureNames();
+  }
+
+  function init() {
+    var peeked = TwShare.peekHash(location.hash);
+    if (peeked.shareMode) {
+      shareMode = true;
+      document.body.classList.add('share-view');
+      hideShareEditing();
+      bindEvents();
+      showShareBanner();
+      setStatus('正在讀取分享連結…');
+      decodeAndShow(peeked.token);
+      return;
+    }
+    startNormal();
   }
 
   init();

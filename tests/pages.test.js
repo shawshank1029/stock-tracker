@@ -70,6 +70,26 @@ test('台股持股 CSV 預設收合，記住的鍵和美股頁分開', function 
   assert.ok(usApp.indexOf('stock-tracker.tw.csvOpen') === -1);
 });
 
+test('台股頁有唯讀分享連結，美股頁沒有', function () {
+  assert.ok(twHtml.indexOf('id="share-btn"') !== -1);
+  assert.ok(twHtml.indexOf('產生分享連結') !== -1);
+  assert.ok(twHtml.indexOf('id="share-banner"') !== -1);
+  assert.ok(twHtml.indexOf('開啟我自己的台股頁') !== -1);
+  assert.ok(twHtml.indexOf('id="share-own-link" href="./"') !== -1);
+  assert.ok(twHtml.indexOf('id="share-url-box"') !== -1);
+  assert.ok(twHtml.indexOf('src="holdings.js"') < twHtml.indexOf('src="share.js"'));
+  assert.ok(twHtml.indexOf('src="share.js"') < twHtml.indexOf('src="app.js"'));
+  assert.ok(twApp.indexOf('已複製分享連結') !== -1);
+  assert.ok(twApp.indexOf('分享檢視・資料時間 ') !== -1);
+  assert.ok(twApp.indexOf('TwShare.guardStorage') !== -1);
+  assert.ok(css.indexOf('.share-banner') !== -1);
+  assert.ok(css.indexOf('.toast') !== -1);
+  assert.strictEqual(usHtml.indexOf('產生分享連結'), -1);
+  assert.strictEqual(usHtml.indexOf('share.js'), -1);
+  assert.strictEqual(usApp.indexOf('TwShare'), -1);
+  assert.strictEqual(usApp.indexOf('share-btn'), -1);
+});
+
 test('台股頁的金額與範本說明使用 NT$，不使用 US$', function () {
   assert.ok(twApp.indexOf('US$') === -1);
   assert.ok(twHtml.indexOf('US$') === -1);

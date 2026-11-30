@@ -5,22 +5,28 @@
 'use strict';
 
 var assert = require('assert');
+var fs = require('fs');
+var path = require('path');
+var zlib = require('zlib');
 var TwHoldings = require('../tw/holdings.js');
 var TwPrices = require('../tw/prices.js');
+var TwShare = require('../tw/share.js');
 
 var passed = 0;
 var failed = 0;
+var queue = Promise.resolve();
 
 function test(name, fn) {
-  try {
-    fn();
-    passed += 1;
-    console.log('通過  ' + name);
-  } catch (error) {
-    failed += 1;
-    console.error('失敗  ' + name);
-    console.error(error);
-  }
+  queue = queue.then(function () {
+    return Promise.resolve().then(fn).then(function () {
+      passed += 1;
+      console.log('通過  ' + name);
+    }).catch(function (error) {
+      failed += 1;
+      console.error('失敗  ' + name);
+      console.error(error);
+    });
+  });
 }
 
 test('台股金額寫成 NT$，不會變成 $ 或 US$', function () {
@@ -206,6 +212,197 @@ test('台北日期用 Asia/Taipei，不跟電腦時區走', function () {
   assert.strictEqual(TwPrices.rocToIso('115/11/02'), '2026-11-02');
 });
 
-console.log('');
-console.log('通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
-if (failed > 0) process.exit(1);
+function memoryStorage(initial) {
+  var data = Object.assign({}, initial || {});
+  var reads = [];
+  var writes = [];
+  return {
+    reads: reads,
+    writes: writes,
+    data: data,
+    getItem: function (key) {
+      reads.push(key);
+      return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
+    },
+    setItem: function (key, value) {
+      writes.push(key);
+      data[key] = String(value);
+    },
+  };
+}
+
+test('分享連結可以來回還原 00985A 與中文持有人', function () {
+  var when = '2026-11-29T16:30:00.000Z';
+  return TwShare.encodeShare({
+    holder: '  王佳興  ',
+    generatedAt: when,
+    holdings: [
+      { ticker: '00985A', shares: 1500, avgCost: 12.34 },
+      { ticker: '00631L', shares: 10, avgCost: 27.7 },
+      { ticker: '2330', shares: 1000, avgCost: 580 },
+    ],
+  }).then(function (token) {
+    assert.ok(/^(z\.)?[A-Za-z0-9_-]+$/.test(token));
+    assert.strictEqual(token.indexOf('王'), -1);
+    var url = TwShare.buildUrl('https://shawshank1029.github.io/stock-tracker/tw/?a=1#old', token);
+    assert.ok(url.indexOf('?a=1#share=') !== -1);
+    assert.strictEqual(url.indexOf('#old'), -1);
+    assert.ok(url.indexOf('#share=') > url.indexOf('?'));
+    var peeked = TwShare.peekHash('#' + url.split('#')[1]);
+    assert.strictEqual(peeked.shareMode, true);
+    assert.strictEqual(peeked.token, token);
+    return TwShare.decodeShare(peeked.token).then(function (decoded) {
+      assert.strictEqual(decoded.ok, true);
+      assert.strictEqual(decoded.holder, '王佳興');
+      assert.strictEqual(decoded.generatedAt, when);
+      assert.strictEqual(TwShare.formatStamp(decoded.generatedAt), '2026/11/30 00:30');
+      assert.deepStrictEqual(decoded.holdings.map(function (item) {
+        return [item.ticker, item.shares, item.avgCost];
+      }), [
+        ['00985A', 1500, 12.34],
+        ['00631L', 10, 27.7],
+        ['2330', 1000, 580],
+      ]);
+    });
+  });
+});
+
+test('gzip 的分享連結也能還原中文名字與 00985A', function () {
+  var json = JSON.stringify({
+    v: 1,
+    n: '王佳興',
+    t: '2026-11-30T00:45:00.000Z',
+    h: [['00985A', 20, 9.5], ['2330', 1000, 580]],
+  });
+  var gzipped = zlib.gzipSync(Buffer.from(json, 'utf8'));
+  var b64 = Buffer.from(gzipped).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  return TwShare.decodeShare('z.' + b64).then(function (decoded) {
+    assert.strictEqual(decoded.ok, true);
+    assert.strictEqual(decoded.holder, '王佳興');
+    assert.strictEqual(decoded.generatedAt, '2026-11-30T00:45:00.000Z');
+    assert.strictEqual(TwShare.formatStamp(decoded.generatedAt), '2026/11/30 08:45');
+    assert.strictEqual(decoded.holdings[0].ticker, '00985A');
+    assert.strictEqual(decoded.holdings[0].shares, 20);
+    assert.strictEqual(decoded.holdings[0].avgCost, 9.5);
+    assert.strictEqual(decoded.holdings[1].ticker, '2330');
+  });
+});
+
+test('壞掉的分享連結用中文說明，不會交出持股', function () {
+  assert.strictEqual(TwShare.peekHash('').shareMode, false);
+  assert.strictEqual(TwShare.peekHash('#chart').shareMode, false);
+  assert.strictEqual(TwShare.peekHash('#share=').token, '');
+  var badVersion = Buffer.from(
+    '{"v":2,"n":"王佳興","t":"2026-11-30T00:45:00.000Z","h":[]}',
+    'utf8'
+  ).toString('base64url');
+  var badTicker = Buffer.from(
+    '{"v":1,"n":"王佳興","t":"2026-11-30T00:45:00.000Z","h":[["AAPL",1,1]]}',
+    'utf8'
+  ).toString('base64url');
+  var duplicated = Buffer.from(
+    '{"v":1,"n":"王佳興","t":"2026-11-30T00:45:00.000Z","h":[["2330",1,1],["2330",2,2]]}',
+    'utf8'
+  ).toString('base64url');
+  return Promise.all([
+    TwShare.decodeShare(''),
+    TwShare.decodeShare('%%%'),
+    TwShare.decodeShare('z.aaaa'),
+    TwShare.decodeShare(badVersion),
+    TwShare.decodeShare(badTicker),
+    TwShare.decodeShare(duplicated),
+  ]).then(function (results) {
+    results.forEach(function (decoded) {
+      assert.strictEqual(decoded.ok, false);
+      assert.ok(decoded.error);
+      assert.ok(decoded.holdings == null);
+    });
+    assert.strictEqual(results[0].error, TwShare.GENERIC_ERROR);
+    assert.strictEqual(results[1].error, TwShare.GENERIC_ERROR);
+    assert.strictEqual(results[2].error, TwShare.GENERIC_ERROR);
+    assert.strictEqual(results[3].error, TwShare.GENERIC_ERROR);
+    assert.ok(results[4].error.indexOf('代號') !== -1);
+    assert.ok(results[5].error.indexOf('2330') !== -1);
+  });
+});
+
+test('分享模式不讀也不寫檢視者的台股清單與雲端硬碟', function () {
+  var storage = memoryStorage({
+    'stock-tracker.tw.holdings': '[{"ticker":"2330","shares":1,"avgCost":1}]',
+    'stock-tracker.tw.holder': '檢視者',
+    'stock-tracker.tw.quotes': '{}',
+    'stock-tracker.tw.updatedAt': '2020-01-01T00:00:00.000Z',
+    'stock-tracker.drive.tw': 'secret-drive',
+    'stock-tracker.vault': 'us-vault',
+  });
+  var when = '2026-11-30T00:45:00.000Z';
+  return TwShare.encodeShare({
+    holder: '王佳興',
+    generatedAt: when,
+    holdings: [{ ticker: '00985A', shares: 20, avgCost: 9.5 }],
+  }).then(function (token) {
+    var peeked = TwShare.peekHash('#share=' + token);
+    assert.strictEqual(peeked.shareMode, true);
+    var gate = TwShare.guardStorage(storage, { shareMode: true });
+    assert.strictEqual(gate.get('stock-tracker.tw.holdings'), null);
+    assert.strictEqual(gate.get('stock-tracker.tw.holder'), null);
+    assert.strictEqual(gate.get('stock-tracker.tw.quotes'), null);
+    assert.strictEqual(gate.get('stock-tracker.drive.tw'), null);
+    assert.strictEqual(gate.set('stock-tracker.tw.holdings', '[]'), false);
+    assert.strictEqual(gate.set('stock-tracker.tw.holder', '王佳興'), false);
+    assert.strictEqual(gate.set('stock-tracker.tw.updatedAt', when), false);
+    assert.strictEqual(gate.set('stock-tracker.tw.quotes', '{"00985A":{"price":1}}'), false);
+    assert.strictEqual(gate.set('stock-tracker.drive.tw', 'nope'), false);
+    return TwShare.decodeShare(peeked.token).then(function (decoded) {
+      assert.strictEqual(decoded.ok, true);
+      assert.strictEqual(decoded.holder, '王佳興');
+      assert.strictEqual(decoded.holdings[0].ticker, '00985A');
+      assert.strictEqual(gate.set('stock-tracker.tw.holdings', JSON.stringify(decoded.holdings)), false);
+      assert.deepStrictEqual(storage.writes, []);
+      assert.deepStrictEqual(storage.reads, []);
+      assert.strictEqual(storage.data['stock-tracker.tw.holdings'], '[{"ticker":"2330","shares":1,"avgCost":1}]');
+      assert.strictEqual(storage.data['stock-tracker.tw.holder'], '檢視者');
+      assert.strictEqual(storage.data['stock-tracker.drive.tw'], 'secret-drive');
+      assert.strictEqual(storage.data['stock-tracker.vault'], 'us-vault');
+    });
+  });
+});
+
+test('一般模式仍可讀寫台股鍵，分享模式才擋住', function () {
+  var storage = memoryStorage({ 'stock-tracker.tw.holder': '檢視者' });
+  var open = TwShare.guardStorage(storage, { shareMode: false });
+  assert.strictEqual(open.get('stock-tracker.tw.holder'), '檢視者');
+  assert.strictEqual(open.set('stock-tracker.tw.holder', '王佳興'), true);
+  assert.strictEqual(storage.data['stock-tracker.tw.holder'], '王佳興');
+  var closed = TwShare.guardStorage(storage, { shareMode: function () { return true; } });
+  assert.strictEqual(closed.set('stock-tracker.tw.holder', '別人'), false);
+  assert.strictEqual(storage.data['stock-tracker.tw.holder'], '王佳興');
+});
+
+test('台股頁只有儲存閘門會碰到 localStorage', function () {
+  var app = fs.readFileSync(path.join(__dirname, '..', 'tw', 'app.js'), 'utf8');
+  assert.deepStrictEqual(app.match(/localStorage\.getItem/g), ['localStorage.getItem']);
+  assert.deepStrictEqual(app.match(/localStorage\.setItem/g), ['localStorage.setItem']);
+  assert.strictEqual(app.indexOf('localStorage.removeItem'), -1);
+  assert.ok(app.indexOf('TwShare.guardStorage') !== -1);
+  assert.ok(app.indexOf('TwShare.peekHash') !== -1);
+  var shown = app.indexOf('function decodeAndShow');
+  var normal = app.indexOf('function startNormal');
+  assert.ok(shown !== -1 && normal > shown);
+  var body = app.slice(shown, normal);
+  assert.strictEqual(body.indexOf('loadHoldings'), -1);
+  assert.strictEqual(body.indexOf('mountDrive'), -1);
+  assert.strictEqual(body.indexOf('localStorage'), -1);
+  var initAt = app.indexOf('function init()');
+  var initBody = app.slice(initAt, app.indexOf('\n  init();'));
+  var shareCall = initBody.indexOf('decodeAndShow');
+  var normalCall = initBody.indexOf('startNormal');
+  assert.ok(shareCall !== -1 && normalCall > shareCall);
+  assert.ok(initBody.indexOf('return;') !== -1 && initBody.indexOf('return;') < normalCall);
+});
+
+queue.then(function () {
+  console.log('');
+  console.log('通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
+  if (failed > 0) process.exit(1);
+});
