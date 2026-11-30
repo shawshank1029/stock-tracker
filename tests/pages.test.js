@@ -57,6 +57,19 @@ test('美股持股 CSV 的標題是按鈕，桌面樣式沒有把它的點擊關
   assert.ok(widget.indexOf('overflow: hidden') !== -1);
 });
 
+test('台股持股 CSV 預設收合，記住的鍵和美股頁分開', function () {
+  assert.ok(twHtml.indexOf('id="csv-toggle"') !== -1);
+  assert.ok(twHtml.indexOf('type="button" class="csv-toggle"') !== -1);
+  assert.ok(twHtml.indexOf('aria-expanded="false"') !== -1);
+  assert.ok(twHtml.indexOf('aria-controls="csv-body"') !== -1);
+  assert.ok(twHtml.indexOf('id="csv-body" class="csv-body" hidden') !== -1);
+  assert.ok(twApp.indexOf("byId('csv-toggle').addEventListener('click'") !== -1);
+  assert.ok(twApp.indexOf("var CSV_OPEN_KEY = 'stock-tracker.tw.csvOpen'") !== -1);
+  assert.ok(twApp.indexOf('stock-tracker.csvOpen') === -1);
+  assert.ok(usApp.indexOf("var CSV_OPEN_KEY = 'stock-tracker.csvOpen'") !== -1);
+  assert.ok(usApp.indexOf('stock-tracker.tw.csvOpen') === -1);
+});
+
 test('台股頁的金額與範本說明使用 NT$，不使用 US$', function () {
   assert.ok(twApp.indexOf('US$') === -1);
   assert.ok(twHtml.indexOf('US$') === -1);
