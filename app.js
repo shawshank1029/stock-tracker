@@ -34,6 +34,7 @@
     loadingPrices: false,
     importText: '',
     importReplaceArmed: false,
+    csvBaseline: null,
     sellConfirmRemove: false,
     buyId: null,
     sellId: null,
@@ -561,6 +562,7 @@
     renderRangeButtons();
     renderStyleButtons();
     renderPie();
+    syncCsvEditor(false);
     if (state.chartPoints && state.selectedId && !byId('chart-panel').hidden) {
       drawChart(state.chartPoints);
     }
@@ -790,6 +792,100 @@
     URL.revokeObjectURL(url);
   }
 
+  // 文字框若和上次寫入的內容一樣，代表使用者還沒改，可以跟著清單更新。
+  // 已經改過的文字不要被蓋掉，除非 force（套用成功或按還原）。
+  function syncCsvEditor(force) {
+    var next = Portfolio.holdingsToCsv(state.holdings);
+    var area = byId('csv-text');
+    var untouched = state.csvBaseline == null || area.value === state.csvBaseline;
+    if (force || untouched) {
+      if (area.value !== next) area.value = next;
+      state.csvBaseline = next;
+    }
+    renderCsvEditorNote();
+  }
+
+  function csvEditorIsDirty() {
+    return state.csvBaseline != null && byId('csv-text').value !== state.csvBaseline;
+  }
+
+  function renderCsvEditorNote() {
+    var note = byId('csv-editor-note');
+    var text;
+    if (csvEditorIsDirty()) {
+      text = '文字已修改，尚未儲存。按「套用」會先顯示預覽，確認後才寫入；按「還原成目前持股」可放棄修改。';
+    } else if (state.holdings.length === 0) {
+      text = '目前沒有持股。請在標題下一列貼上資料，例如 AAPL,10,150。';
+    } else {
+      text = '這段文字與目前儲存的持股相同。成本是每股成本。';
+    }
+    if (note.textContent !== text) note.textContent = text;
+  }
+
+  function copyCsvText() {
+    var area = byId('csv-text');
+    var text = area.value;
+    var button = byId('csv-copy');
+    var settled = false;
+
+    function markCopied() {
+      if (settled) return;
+      settled = true;
+      setStatus('已複製持股 CSV，可以貼到備忘錄或其他地方。');
+      button.textContent = '已複製';
+      byId('csv-editor-note').textContent = '已複製到剪貼簿。';
+      window.setTimeout(function () {
+        if (button.textContent === '已複製') button.textContent = '複製';
+        renderCsvEditorNote();
+      }, 2500);
+    }
+
+    // 剪貼簿 API 在部分手機上會沒有回應。選取文字再複製是備用做法。
+    function fallback() {
+      if (settled) return;
+      var start = area.selectionStart;
+      var end = area.selectionEnd;
+      area.focus();
+      area.select();
+      var ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch (error) {
+        ok = false;
+      }
+      if (ok) {
+        if (typeof start === 'number' && typeof end === 'number') area.setSelectionRange(start, end);
+        markCopied();
+        return;
+      }
+      settled = true;
+      setStatus('無法自動複製。文字已選取，請用手機的「拷貝」。');
+      byId('csv-editor-note').textContent = '無法自動複製。文字已選取，請長按後按「拷貝」。';
+    }
+
+    if (navigator.clipboard && window.isSecureContext) {
+      var timer = window.setTimeout(fallback, 800);
+      navigator.clipboard.writeText(text).then(function () {
+        window.clearTimeout(timer);
+        markCopied();
+      }, function () {
+        window.clearTimeout(timer);
+        fallback();
+      });
+      return;
+    }
+    fallback();
+  }
+
+  function applyCsvText() {
+    var text = byId('csv-text').value;
+    if (text.length > 1000000) {
+      setStatus('文字太長了，請只保留持股清單。');
+      return;
+    }
+    openImport(text);
+  }
+
   function selectedValue(name) {
     var node = document.querySelector('input[name="' + name + '"]:checked');
     return node ? node.value : '';
@@ -807,8 +903,8 @@
       : '目前把「成本」當成單位成本：成本欄就是每股價格。例如每股 150 就填 150。';
 
     byId('import-mode-hint').textContent = importMode === 'replace'
-      ? '取代：清掉目前所有持股，只留下這份檔案裡檢查通過的列。'
-      : '合併：相同代號會把股數加進去，並重算加權平均成本；新代號會新增。檔案裡沒有的持股會保留。';
+      ? '取代：清掉目前所有持股，只留下這次檢查通過的列。'
+      : '合併：相同代號會把股數加進去，並重算加權平均成本；新代號會新增。沒有出現的持股會保留。';
 
     var warning = byId('import-warning');
     if (importMode === 'replace') {
@@ -823,14 +919,17 @@
 
     var preview = byId('import-preview');
     preview.replaceChildren();
+    var labels = ['列', '代號', '股數', '檔案成本', '每股成本', '檢查'];
     rows.forEach(function (row) {
       var tr = document.createElement('tr');
       if (row.errors.length) tr.className = 'row-bad';
       [String(row.line), row.ticker || '—', row.shares == null ? '—' : formatShares(row.shares),
         row.cost == null ? '—' : formatMoney(row.cost),
         row.avgCost == null ? '—' : formatMoney(row.avgCost),
-        row.errors.length ? row.errors.join(' ') : '可匯入'].forEach(function (text) {
+        row.errors.length ? row.errors.join(' ') : '可匯入'].forEach(function (text, index) {
         var td = document.createElement('td');
+        td.dataset.label = labels[index];
+        if (index === labels.length - 1) td.className = 'check';
         td.textContent = text;
         tr.appendChild(td);
       });
@@ -1019,6 +1118,13 @@
 
     byId('refresh-btn').addEventListener('click', function () { refreshPrices(); });
     byId('template-btn').addEventListener('click', downloadTemplate);
+    byId('csv-text').addEventListener('input', renderCsvEditorNote);
+    byId('csv-copy').addEventListener('click', copyCsvText);
+    byId('csv-reload').addEventListener('click', function () {
+      syncCsvEditor(true);
+      setStatus('已還原成目前儲存的持股。');
+    });
+    byId('csv-apply').addEventListener('click', applyCsvText);
 
     byId('import-btn').addEventListener('click', function () { byId('csv-file').click(); });
     byId('csv-file').addEventListener('change', async function (event) {
@@ -1059,6 +1165,7 @@
       state.holdings = Portfolio.importHoldings(state.holdings, prepared.rows, importMode);
       persistHoldings();
       byId('import-dialog').close();
+      syncCsvEditor(true);
       render();
       if (state.settings.apiKey) {
         setStatus('已匯入 ' + validRows.length + ' 筆，正在更新股價…');

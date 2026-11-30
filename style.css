@@ -41,15 +41,17 @@ body {
     var(--bg);
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
   line-height: 1.5;
+  overflow-x: hidden;
 }
 
-button, input { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 
 button { cursor: pointer; }
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid #e09a3e;
   outline-offset: 2px;
 }
@@ -128,6 +130,49 @@ main { padding: 22px 0 48px; }
   gap: 8px;
   margin: 18px 0 8px;
 }
+
+.csv-panel {
+  margin-top: 12px;
+  padding: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.csv-panel h2 { margin: 0; }
+
+.csv-text {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 12rem;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans TC", "PingFang TC", sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.csv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.csv-actions .btn {
+  min-height: 44px;
+}
+
+.csv-actions .btn.primary { margin-left: auto; }
 
 .btn {
   border: 1px solid var(--line);
@@ -360,7 +405,9 @@ dialog {
   border: none;
   padding: 0;
   width: min(560px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
   overflow: auto;
   border-radius: 18px;
   background: var(--surface);
@@ -428,6 +475,7 @@ fieldset input { margin-top: 3px; }
 
 .preview-wrap {
   max-height: 260px;
+  max-width: 100%;
   overflow: auto;
   margin-top: 12px;
   border: 1px solid var(--line);
@@ -528,6 +576,69 @@ a { color: #1d4e89; }
   .stack { align-items: flex-end; }
 
   .chart-box { height: 240px; }
+
+  .csv-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .csv-actions .btn,
+  .csv-actions .btn.primary {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .csv-text { min-height: 9rem; }
+
+  .preview-wrap {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .preview-table thead { display: none; }
+
+  .preview-table,
+  .preview-table tbody,
+  .preview-table tr,
+  .preview-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .preview-table { min-width: 0; }
+
+  .preview-table tr {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .preview-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border: none;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .preview-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 700;
+    text-align: left;
+    flex: 0 0 auto;
+  }
+
+  .preview-table td.check {
+    display: block;
+    text-align: left;
+  }
+
+  .preview-table td.check::before {
+    display: block;
+    margin-bottom: 2px;
+  }
 }
 
 @media (max-width: 460px) {
