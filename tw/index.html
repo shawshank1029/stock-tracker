@@ -61,16 +61,27 @@
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
 
-    <section class="panel csv-panel" aria-labelledby="csv-heading">
-      <h2 id="csv-heading">持股 CSV</h2>
-      <p class="hint">欄位是「代號,股數,成本」。成本是每股平均成本，單位是新台幣（NT$），不是這一筆一共花了多少。可以直接看、改、複製或貼上。按「套用」會先預覽，確認後才寫進這台瀏覽器。</p>
-      <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
-      <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
-      <p id="csv-editor-note" class="hint"></p>
-      <div class="csv-actions">
-        <button type="button" class="btn" id="csv-copy">複製</button>
-        <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
-        <button type="button" class="btn primary" id="csv-apply">套用</button>
+    <!-- 預設收合，和美股頁同一套。點整張標題列才展開。 -->
+    <section class="panel csv-panel" id="csv-panel">
+      <h2>
+        <button type="button" class="csv-toggle" id="csv-toggle" aria-expanded="false" aria-controls="csv-body">
+          <span id="csv-heading">持股 CSV</span>
+          <span class="csv-toggle-state">
+            <span class="csv-toggle-word">展開</span>
+            <span class="csv-chevron" aria-hidden="true"></span>
+          </span>
+        </button>
+      </h2>
+      <div id="csv-body" class="csv-body" hidden>
+        <p class="hint">欄位是「代號,股數,成本」。成本是每股平均成本，單位是新台幣（NT$），不是這一筆一共花了多少。可以直接看、改、複製或貼上。按「套用」會先預覽，確認後才寫進這台瀏覽器。</p>
+        <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
+        <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
+        <p id="csv-editor-note" class="hint"></p>
+        <div class="csv-actions">
+          <button type="button" class="btn" id="csv-copy">複製</button>
+          <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
+          <button type="button" class="btn primary" id="csv-apply">套用</button>
+        </div>
       </div>
     </section>
 
@@ -150,7 +161,7 @@
         <tbody id="holdings-body"></tbody>
       </table>
     </div>
-    <p id="empty-state" class="empty-state" hidden>還沒有持股。按「新增持股」輸入代號、股數和每股成本（新台幣 NT$），或在上方「持股 CSV」貼上清單再按「套用」。也可以先下載空白範本。</p>
+    <p id="empty-state" class="empty-state" hidden>還沒有持股。按「新增持股」輸入代號、股數和每股成本（新台幣 NT$），或點上方「持股 CSV」展開後貼上清單再按「套用」。也可以先下載空白範本。</p>
 
     <section id="chart-panel" class="panel" hidden>
       <div class="chart-head">

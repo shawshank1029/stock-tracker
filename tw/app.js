@@ -13,6 +13,7 @@
  *   stock-tracker.tw.sort         排序
  *   stock-tracker.tw.chart        個股圖的區間和折線或 K 線
  *   stock-tracker.tw.indexView    大盤頁籤和區間
+ *   stock-tracker.tw.csvOpen      持股 CSV 是否展開（"1" 展開，其餘收合）
  */
 (function () {
   'use strict';
@@ -26,6 +27,7 @@
   var SORT_KEY = 'stock-tracker.tw.sort';
   var CHART_KEY = 'stock-tracker.tw.chart';
   var INDEX_VIEW_KEY = 'stock-tracker.tw.indexView';
+  var CSV_OPEN_KEY = 'stock-tracker.tw.csvOpen';
 
   var state = {
     holdings: [],
@@ -51,6 +53,7 @@
     sellId: null,
     editId: null,
     csvBaseline: null,
+    csvOpen: false,
   };
 
   var chartToken = 0;
@@ -1062,6 +1065,23 @@
     URL.revokeObjectURL(url);
   }
 
+  function loadCsvOpen() {
+    return storageGet(CSV_OPEN_KEY) === '1';
+  }
+
+  // 收合時只留標題列。展開或收合都會記住，而且不會改到美股頁的同一項設定。
+  function setCsvOpen(open) {
+    state.csvOpen = !!open;
+    var panel = byId('csv-panel');
+    var body = byId('csv-body');
+    var button = byId('csv-toggle');
+    panel.classList.toggle('is-open', state.csvOpen);
+    body.hidden = !state.csvOpen;
+    button.setAttribute('aria-expanded', state.csvOpen ? 'true' : 'false');
+    button.querySelector('.csv-toggle-word').textContent = state.csvOpen ? '收合' : '展開';
+    storageSet(CSV_OPEN_KEY, state.csvOpen ? '1' : '0');
+  }
+
   function syncCsvEditor(force) {
     var next = TwHoldings.holdingsToCsv(state.holdings);
     var area = byId('csv-text');
@@ -1346,6 +1366,9 @@
       selectHolding(row.dataset.id);
     });
 
+    byId('csv-toggle').addEventListener('click', function () {
+      setCsvOpen(!state.csvOpen);
+    });
     byId('refresh-btn').addEventListener('click', function () { refreshQuotes(true); });
     byId('template-btn').addEventListener('click', downloadTemplate);
     byId('import-btn').addEventListener('click', function () { byId('csv-file').click(); });
@@ -1474,6 +1497,7 @@
     loadChartPrefs();
     loadIndexView();
     bindEvents();
+    setCsvOpen(loadCsvOpen());
     syncCsvEditor(true);
     render();
     var quoteJob = state.holdings.length && shouldAutoRefresh() ? refreshQuotes(false) : Promise.resolve();
