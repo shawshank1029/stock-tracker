@@ -2,20 +2,23 @@
  * app.js
  * 把按鈕、表格、對話框和 localStorage 接起來。
  * 股數與均價的算法在 portfolio.js，上網查價格在 prices.js。
+ * 持股、交易和設定的加密在 vault.js。這個檔案沒有密碼。
  *
  * 存在瀏覽器裡的東西：
- *   stock-tracker.holdings  持股清單
- *   stock-tracker.settings  金鑰、漲跌顏色、折線或 K 線
- *   stock-tracker.quotes    上次查到的股價（打開頁面先顯示）
- *   stock-tracker.history   今天查過的走勢，同一天不重查
- *   stock-tracker.sort      上次用哪個欄位排序
- *   stock-tracker.index     上次看的大盤代號
+ *   stock-tracker.vault       加密後的持股、交易、設定（含 API 金鑰）
+ *   stock-tracker.quotes      上次查到的股價（沒加密；解鎖前不會畫出來）
+ *   stock-tracker.history     今天查過的走勢，同一天不重查（沒加密）
+ *   stock-tracker.sort        上次用哪個欄位排序（沒加密）
+ *   stock-tracker.index       上次看的大盤代號（沒加密）
+ * 舊版的 holdings / settings / transactions 明文，會在第一次設定密碼時收進 vault 再刪掉。
  */
 (function () {
   'use strict';
 
+  var VAULT_KEY = 'stock-tracker.vault';
   var HOLDINGS_KEY = 'stock-tracker.holdings';
   var SETTINGS_KEY = 'stock-tracker.settings';
+  var TRANSACTIONS_KEY = 'stock-tracker.transactions';
   var QUOTES_KEY = 'stock-tracker.quotes';
   var HISTORY_KEY = 'stock-tracker.history';
   var SORT_KEY = 'stock-tracker.sort';
@@ -23,6 +26,7 @@
 
   var state = {
     holdings: [],
+    transactions: [],
     settings: { apiKey: '', colorMode: 'us', chartStyle: 'line' },
     quotes: {},
     historyStore: {},
@@ -38,11 +42,21 @@
     buyId: null,
     sellId: null,
     editId: null,
+    cryptoKey: null,
+    vaultSalt: null,
+    vaultIterations: 0,
+    gateMode: 'setup',
+    gateBusy: false,
   };
 
   // 舊的圖表請求若比較慢回來，用這個號碼把它丟掉，避免畫錯股票。
   var chartToken = 0;
   var confirmResolver = null;
+  // 鎖定或清除時加一，進行中的查價就不准再改畫面。
+  var viewSession = 0;
+  // 清除資料時加一，進行中的加密就不准再把舊資料寫回去。
+  var vaultEpoch = 0;
+  var vaultQueue = Promise.resolve();
 
   function byId(id) {
     var node = document.getElementById(id);
@@ -64,6 +78,14 @@
       return true;
     } catch (error) {
       return false;
+    }
+  }
+
+  function storageRemove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (error) {
+      // 無痕模式可能連刪除都不允許。下面會另外告訴使用者沒存好。
     }
   }
 
@@ -120,60 +142,109 @@
     return null;
   }
 
-  function loadHoldings() {
-    var raw = storageGet(HOLDINGS_KEY);
-    if (!raw) return [];
-    try {
-      var data = JSON.parse(raw);
-      if (!Array.isArray(data)) return [];
-      var result = [];
-      var seen = {};
-      data.forEach(function (item) {
-        if (!item) return;
-        try {
-          var created = Portfolio.createHolding(item.ticker, item.shares, item.avgCost);
-          if (seen[created.ticker]) return;
-          seen[created.ticker] = true;
-          result.push({
-            id: typeof item.id === 'string' && item.id ? item.id : created.id,
-            ticker: created.ticker,
-            shares: created.shares,
-            avgCost: created.avgCost,
-          });
-        } catch (error) {
-          // 壞掉的一筆略過，避免整個清單開不起來。
-        }
-      });
-      return result;
-    } catch (error) {
-      return [];
-    }
+  function defaultSettings() {
+    return { apiKey: '', colorMode: 'us', chartStyle: 'line' };
   }
 
-  function loadSettings() {
-    var defaults = { apiKey: '', colorMode: 'us', chartStyle: 'line' };
-    var raw = storageGet(SETTINGS_KEY);
-    if (!raw) return defaults;
+  // 只留下畫面用得上的持股。多出來的欄位照留，避免以後加的註記被清掉。
+  function holdingsFromData(data) {
+    if (!Array.isArray(data)) return [];
+    var result = [];
+    var seen = {};
+    data.forEach(function (item) {
+      if (!item || typeof item !== 'object') return;
+      try {
+        var created = Portfolio.createHolding(item.ticker, item.shares, item.avgCost);
+        if (seen[created.ticker]) return;
+        seen[created.ticker] = true;
+        var kept = {};
+        Object.keys(item).forEach(function (key) {
+          kept[key] = item[key];
+        });
+        kept.id = typeof item.id === 'string' && item.id ? item.id : created.id;
+        kept.ticker = created.ticker;
+        kept.shares = created.shares;
+        kept.avgCost = created.avgCost;
+        result.push(kept);
+      } catch (error) {
+        // 壞掉的一筆略過，避免整個清單開不起來。
+      }
+    });
+    return result;
+  }
+
+  function settingsFromData(data) {
+    var settings = defaultSettings();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return settings;
+    Object.keys(data).forEach(function (key) {
+      settings[key] = data[key];
+    });
+    settings.apiKey = typeof data.apiKey === 'string' ? data.apiKey : '';
+    settings.colorMode = data.colorMode === 'tw' ? 'tw' : 'us';
+    settings.chartStyle = data.chartStyle === 'candle' ? 'candle' : 'line';
+    return settings;
+  }
+
+  function enqueueVault(task) {
+    var run = vaultQueue.then(task, task);
+    vaultQueue = run.then(function () { return null; }, function () { return null; });
+    return run;
+  }
+
+  function capturePayload() {
+    return JSON.parse(JSON.stringify({
+      holdings: state.holdings,
+      settings: state.settings,
+      transactions: state.transactions == null ? [] : state.transactions,
+    }));
+  }
+
+  function eraseLegacySecrets() {
+    Vault.sensitiveStorageKeys().forEach(storageRemove);
+  }
+
+  // 持股和設定改成寫進同一份密文。呼叫端仍用原來的兩個名字。
+  function persistSecret() {
+    if (!state.cryptoKey) return;
+    var epoch = vaultEpoch;
+    var key = state.cryptoKey;
+    var salt = state.vaultSalt;
+    var iterations = state.vaultIterations;
+    var snapshot;
     try {
-      var data = JSON.parse(raw);
-      return {
-        apiKey: typeof data.apiKey === 'string' ? data.apiKey : '',
-        colorMode: data.colorMode === 'tw' ? 'tw' : 'us',
-        chartStyle: data.chartStyle === 'candle' ? 'candle' : 'line',
-      };
+      snapshot = capturePayload();
     } catch (error) {
-      return defaults;
+      setStatus('這次的修改沒有存下來。');
+      return;
     }
+    enqueueVault(function () {
+      if (epoch !== vaultEpoch) return null;
+      // 若排隊期間換過密碼，用新金鑰重加密這份快照，避免舊密文蓋掉新密碼。
+      var useKey = state.cryptoKey || key;
+      var useSalt = state.cryptoKey ? state.vaultSalt : salt;
+      var useIterations = state.cryptoKey ? state.vaultIterations : iterations;
+      if (!useKey || !useSalt) return null;
+      return Vault.seal(useKey, useSalt, useIterations, snapshot).then(function (envelope) {
+        if (epoch !== vaultEpoch) return null;
+        var saved = storageSet(VAULT_KEY, JSON.stringify(envelope));
+        if (!saved) {
+          setStatus('瀏覽器沒有把資料加密存下來（可能是無痕模式）。重新整理後這次的修改會消失。');
+          return null;
+        }
+        eraseLegacySecrets();
+        return null;
+      }).catch(function () {
+        if (epoch === vaultEpoch) setStatus('加密保存時發生問題，這次的修改可能沒有存下來。');
+      });
+    });
   }
 
   function persistHoldings() {
-    var ok = storageSet(HOLDINGS_KEY, JSON.stringify(state.holdings, null, 2));
-    if (!ok) setStatus('瀏覽器沒有把清單存下來（可能是無痕模式）。重新整理後持股會消失。');
+    persistSecret();
   }
 
   function persistSettings() {
-    var ok = storageSet(SETTINGS_KEY, JSON.stringify(state.settings, null, 2));
-    if (!ok) setStatus('瀏覽器沒有把設定存下來（可能是無痕模式）。');
+    persistSecret();
   }
 
   function loadQuotes() {
@@ -573,6 +644,8 @@
   }
 
   async function refreshPrices(tickers) {
+    var session = viewSession;
+    if (!state.cryptoKey) return;
     var list = tickers && tickers.length ? tickers : state.holdings.map(function (item) {
       return item.ticker;
     });
@@ -593,12 +666,15 @@
       // async：這一段會等待網路，等待時頁面仍然可以操作其他按鈕。
       var quotes = await Prices.fetchQuotes(list, state.settings.apiKey, {
         onProgress: function (done, total) {
+          if (session !== viewSession) return;
           setStatus(Portfolio.refreshProgressText(done, total));
         },
         onWait: function (done, total) {
+          if (session !== viewSession) return;
           setStatus(Portfolio.refreshProgressText(done, total) + '免費方案每分鐘約 8 檔，稍候再繼續。');
         },
         onPartial: function (partial) {
+          if (session !== viewSession) return;
           state.quotes = Object.assign({}, state.quotes, partial);
           persistQuotes();
           renderSummary();
@@ -606,13 +682,16 @@
           renderPie();
         },
       });
+      if (session !== viewSession) return;
       state.quotes = Object.assign({}, state.quotes, quotes);
       persistQuotes();
       setStatus(Prices.summarizeQuoteResult(state.quotes, list));
       if (state.selectedId) showChart();
     } catch (error) {
+      if (session !== viewSession) return;
       setStatus(error.message || '更新股價時發生問題。');
     } finally {
+      if (session !== viewSession) return;
       state.loadingPrices = false;
       renderRefreshButton();
       renderSummary();
@@ -854,10 +933,21 @@
   }
 
   function openSettings() {
+    if (!state.cryptoKey) return;
     var input = byId('api-key');
     input.value = state.settings.apiKey;
     input.type = 'password';
     byId('show-key').checked = false;
+    byId('new-password').value = '';
+    byId('new-password-2').value = '';
+    byId('password-error').textContent = '';
+    byId('password-status').textContent = '';
+    byId('password-weak').hidden = true;
+    byId('password-weak').textContent = '';
+    byId('settings-wipe-hint').hidden = true;
+    byId('settings-wipe-hint').textContent = '';
+    resetWipeButton('settings-wipe');
+    byId('change-password').disabled = false;
     var mode = state.settings.colorMode === 'tw' ? 'tw' : 'us';
     document.querySelectorAll('input[name="color-mode"]').forEach(function (radio) {
       radio.checked = radio.value === mode;
@@ -1131,10 +1221,51 @@
     });
 
     // 按 Enter 儲存金鑰時，不要真的送出表單而重整頁面。
+    // 若人正在打新密碼，Enter 改走更換密碼。
     byId('settings-form').addEventListener('submit', function (event) {
       event.preventDefault();
+      var active = document.activeElement;
+      if (active && (active.id === 'new-password' || active.id === 'new-password-2')) {
+        changePassword();
+        return;
+      }
       byId('save-key').click();
     });
+
+    byId('new-password').addEventListener('input', function () {
+      updatePasswordWarning('new-password', 'password-weak');
+    });
+    byId('change-password').addEventListener('click', changePassword);
+    byId('settings-wipe').addEventListener('click', function () {
+      var button = byId('settings-wipe');
+      if (button.dataset.armed !== '1') {
+        button.dataset.armed = '1';
+        button.textContent = '再按一次就會永久清除';
+        byId('settings-wipe-hint').hidden = false;
+        byId('settings-wipe-hint').textContent = '再按一次就會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。';
+        return;
+      }
+      wipeStorage();
+    });
+
+    byId('gate-form').addEventListener('submit', submitGate);
+    byId('gate-password').addEventListener('input', function () {
+      if (state.gateMode !== 'setup') return;
+      updatePasswordWarning('gate-password', 'gate-weak');
+    });
+    byId('gate-password').addEventListener('focus', keepFieldVisible);
+    byId('gate-password-2').addEventListener('focus', keepFieldVisible);
+    byId('gate-wipe').addEventListener('click', function () {
+      var button = byId('gate-wipe');
+      if (button.dataset.armed !== '1') {
+        button.dataset.armed = '1';
+        button.textContent = '再按一次就會永久清除';
+        byId('gate-wipe-text').textContent = '再按一次就會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。';
+        return;
+      }
+      wipeStorage();
+    });
+    byId('lock-btn').addEventListener('click', lockApp);
   }
 
   // TradingView 的嵌入圖不走 Twelve Data，所以不會扣 API 次數。
@@ -1194,22 +1325,395 @@
     mountIndex(symbol);
   }
 
-  function init() {
-    state.holdings = loadHoldings();
-    state.settings = loadSettings();
+  function resetWipeButton(id) {
+    var button = byId(id);
+    button.dataset.armed = '';
+    button.textContent = '清除所有資料';
+  }
+
+  function legacyPresent() {
+    return Vault.sensitiveStorageKeys().some(function (key) {
+      var value = storageGet(key);
+      return value != null && value !== '';
+    });
+  }
+
+  function keepFieldVisible(event) {
+    var target = event.target;
+    setTimeout(function () {
+      if (document.activeElement === target && target.scrollIntoView) {
+        target.scrollIntoView({ block: 'center' });
+      }
+    }, 300);
+  }
+
+  function updatePasswordWarning(inputId, hintId) {
+    var warning = Vault.passwordWarning(byId(inputId).value);
+    var hint = byId(hintId);
+    hint.hidden = !warning;
+    hint.textContent = warning;
+  }
+
+  function gateErrorText(error) {
+    var code = error && error.code;
+    if (code === 'empty-password') return '請輸入密碼。';
+    if (code === 'wrong-password') return '密碼不正確，請再試一次。';
+    if (code === 'unsupported') return '這個瀏覽器現在不能加密。請改用 https 開啟。';
+    if (code === 'corrupt') return '這份加密資料讀不起來。若你確定密碼沒錯，資料可能已損壞。';
+    return '加密時發生問題，請再試一次。';
+  }
+
+  function showGate(mode) {
+    state.gateMode = mode;
+    state.gateBusy = false;
+    byId('app').hidden = true;
+    byId('gate').hidden = false;
+    byId('gate-error').textContent = '';
+    byId('gate-status').textContent = '';
+    byId('gate-password').value = '';
+    byId('gate-password-2').value = '';
+    byId('gate-weak').hidden = true;
+    byId('gate-weak').textContent = '';
+    resetWipeButton('gate-wipe');
+
+    var form = byId('gate-form');
+    var wipeBox = byId('gate-wipe-box');
+    var title = byId('gate-title');
+    var lead = byId('gate-lead');
+    var submit = byId('gate-submit');
+    var password = byId('gate-password');
+    submit.disabled = false;
+    form.hidden = mode === 'unsupported' || mode === 'corrupt';
+    byId('gate-again').hidden = mode !== 'setup';
+
+    if (mode === 'setup') {
+      var hasOld = legacyPresent();
+      title.textContent = '設定密碼';
+      lead.textContent = hasOld
+        ? '這台瀏覽器裡已經有持股或設定。設定密碼後會把它們加密保存，並刪掉沒加密的那一份，不會把清單清掉。請自己記住密碼，忘記後無法救回。'
+        : '請設定一組密碼。之後每次打開都要輸入，才看得到持股和金鑰。密碼不會被存下來，忘記就無法救回，也沒有重設信件。';
+      submit.textContent = '設定密碼並進入';
+      password.setAttribute('autocomplete', 'new-password');
+      wipeBox.hidden = !hasOld;
+      byId('gate-wipe-text').textContent = '若不想保留目前的持股和設定，可以清除後重新開始。清除後無法復原。';
+    } else if (mode === 'unlock') {
+      title.textContent = '輸入密碼';
+      lead.textContent = '輸入密碼才會顯示持股、交易和設定。密碼不對就什麼都不顯示。';
+      submit.textContent = '解鎖';
+      password.setAttribute('autocomplete', 'current-password');
+      wipeBox.hidden = false;
+      byId('gate-wipe-text').textContent = '忘記密碼的話，沒有人能幫你救回。這個網站沒有保管密碼，也沒有重設信件。你只能清除這台瀏覽器裡的資料，重新開始。';
+    } else if (mode === 'corrupt') {
+      title.textContent = '資料讀不起來';
+      lead.textContent = '這份加密資料的格式不對，無法打開。沒有辦法靠密碼救回，只能清除後重新開始。';
+      wipeBox.hidden = false;
+      byId('gate-wipe-text').textContent = '清除會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。';
+    } else {
+      title.textContent = '無法保護資料';
+      lead.textContent = '這個瀏覽器現在不能加密。請改用手機或電腦的 Safari、Chrome，以 https 打開（GitHub Pages），或在本機用 http://localhost。不要直接雙擊檔案。';
+      wipeBox.hidden = true;
+    }
+
+    if (!form.hidden) {
+      setTimeout(function () {
+        if (state.gateMode === mode && !state.cryptoKey) password.focus();
+      }, 0);
+    }
+  }
+
+  function readLegacy() {
+    return Vault.payloadFromLegacy({
+      holdings: storageGet(HOLDINGS_KEY),
+      settings: storageGet(SETTINGS_KEY),
+      transactions: storageGet(TRANSACTIONS_KEY),
+    });
+  }
+
+  function enterApp(opened) {
+    state.cryptoKey = opened.key;
+    state.vaultSalt = opened.salt;
+    state.vaultIterations = opened.iterations;
+    var payload = opened.payload || {};
+    state.transactions = payload.transactions == null ? [] : payload.transactions;
+    state.holdings = holdingsFromData(payload.holdings);
+    state.settings = settingsFromData(payload.settings);
     state.quotes = loadQuotes();
     state.historyStore = loadHistoryStore();
     state.sort = loadSort();
     var savedIndex = storageGet(INDEX_KEY);
-    if (savedIndex) state.indexSymbol = savedIndex;
+    state.indexSymbol = savedIndex || 'FOREXCOM:DJI';
+    eraseLegacySecrets();
+    byId('gate-password').value = '';
+    byId('gate-password-2').value = '';
+    byId('gate').hidden = true;
+    byId('app').hidden = false;
     applyTheme();
-    bindEvents();
     render();
     setIndex(state.indexSymbol);
     if (state.holdings.length > 0 && state.settings.apiKey) refreshPrices();
     else if (state.holdings.length > 0 && Object.keys(state.quotes).length > 0) {
       setStatus('目前顯示上次存下的股價。');
     }
+  }
+
+  function submitGate(event) {
+    event.preventDefault();
+    if (state.gateBusy) return;
+    var error = byId('gate-error');
+    var status = byId('gate-status');
+    error.textContent = '';
+    var password = byId('gate-password').value;
+    if (!password) {
+      error.textContent = '請輸入密碼。';
+      return;
+    }
+
+    if (state.gateMode === 'setup') {
+      updatePasswordWarning('gate-password', 'gate-weak');
+      if (password !== byId('gate-password-2').value) {
+        error.textContent = '兩次輸入的密碼不一樣。';
+        return;
+      }
+      var legacy = readLegacy();
+      if (!legacy.ok) {
+        error.textContent = legacy.error;
+        return;
+      }
+      state.gateBusy = true;
+      byId('gate-submit').disabled = true;
+      byId('gate-password').value = '';
+      byId('gate-password-2').value = '';
+      status.textContent = '正在加密並保存，請稍候…';
+      Vault.create(password, legacy.payload).then(function (created) {
+        var saved = storageSet(VAULT_KEY, JSON.stringify(created.envelope));
+        if (!saved) {
+          status.textContent = '';
+          error.textContent = '瀏覽器沒有把加密資料存下來（可能是無痕模式）。原本的資料還在。';
+          return;
+        }
+        eraseLegacySecrets();
+        status.textContent = '';
+        enterApp(created);
+      }).catch(function (errorObject) {
+        status.textContent = '';
+        error.textContent = gateErrorText(errorObject);
+      }).then(function () {
+        state.gateBusy = false;
+        if (!state.cryptoKey) byId('gate-submit').disabled = false;
+      });
+      return;
+    }
+
+    if (state.gateMode !== 'unlock') return;
+    var envelope = Vault.parseEnvelope(storageGet(VAULT_KEY));
+    if (!envelope) {
+      showGate('corrupt');
+      return;
+    }
+    state.gateBusy = true;
+    byId('gate-submit').disabled = true;
+    byId('gate-password').value = '';
+    status.textContent = '正在確認密碼，請稍候…';
+    Vault.open(password, envelope).then(function (opened) {
+      status.textContent = '';
+      enterApp(opened);
+    }).catch(function (errorObject) {
+      status.textContent = '';
+      error.textContent = errorObject && errorObject.code === 'wrong-password'
+        ? '密碼不正確，請再試一次。'
+        : gateErrorText(errorObject);
+    }).then(function () {
+      state.gateBusy = false;
+      if (!state.cryptoKey) {
+        byId('gate-submit').disabled = false;
+        byId('gate-password').focus();
+      }
+    });
+  }
+
+  function closeDialogs() {
+    document.querySelectorAll('dialog').forEach(function (dialog) {
+      if (dialog.open) dialog.close();
+    });
+  }
+
+  function clearSensitiveDom() {
+    byId('holdings-body').replaceChildren();
+    ['sum-market', 'sum-cost', 'sum-pl', 'sum-pct'].forEach(function (id) {
+      var node = byId(id);
+      node.className = 'figure';
+      node.textContent = '—';
+    });
+    byId('sum-note').textContent = '';
+    byId('status').textContent = '';
+    var apiKeyInput = byId('api-key');
+    apiKeyInput.value = '';
+    apiKeyInput.type = 'password';
+    byId('show-key').checked = false;
+    byId('new-password').value = '';
+    byId('new-password-2').value = '';
+    byId('password-error').textContent = '';
+    byId('password-status').textContent = '';
+    byId('password-weak').hidden = true;
+    byId('chart-panel').hidden = true;
+    byId('chart-message').textContent = '';
+    byId('index-widget').replaceChildren();
+    if (typeof ChartView !== 'undefined') {
+      ChartView.clear();
+      ChartView.clearPie();
+    }
+  }
+
+  function lockApp() {
+    if (!state.cryptoKey && byId('app').hidden) return;
+    var session = ++viewSession;
+    state.loadingPrices = false;
+    // 先把畫面藏起來，再清記憶體，避免鎖上的瞬間閃過持股。
+    byId('app').hidden = true;
+    closeDialogs();
+    hideChart();
+    state.cryptoKey = null;
+    state.vaultSalt = null;
+    state.vaultIterations = 0;
+    state.holdings = [];
+    state.transactions = [];
+    state.settings = defaultSettings();
+    state.quotes = {};
+    state.historyStore = {};
+    state.selectedId = null;
+    state.chartPoints = null;
+    applyTheme();
+    clearSensitiveDom();
+    showGate('unlock');
+    state.gateBusy = true;
+    byId('gate-submit').disabled = true;
+    byId('gate-status').textContent = '正在鎖上並保存…';
+    enqueueVault(function () {
+      return null;
+    }).then(function () {
+      if (session !== viewSession || state.cryptoKey) return;
+      state.gateBusy = false;
+      byId('gate-submit').disabled = false;
+      if (byId('gate-status').textContent === '正在鎖上並保存…') byId('gate-status').textContent = '';
+      byId('gate-password').focus();
+    });
+  }
+
+  function changePassword() {
+    var error = byId('password-error');
+    var status = byId('password-status');
+    error.textContent = '';
+    status.textContent = '';
+    var first = byId('new-password').value;
+    var second = byId('new-password-2').value;
+    if (!first) {
+      error.textContent = '請輸入新密碼。';
+      return;
+    }
+    if (first !== second) {
+      error.textContent = '兩次輸入的新密碼不一樣。';
+      return;
+    }
+    if (!state.cryptoKey) {
+      error.textContent = '請先解鎖，才能更換密碼。';
+      return;
+    }
+    byId('new-password').value = '';
+    byId('new-password-2').value = '';
+    byId('password-weak').hidden = true;
+    var epoch = vaultEpoch;
+    var session = viewSession;
+    var snapshot;
+    try {
+      snapshot = capturePayload();
+    } catch (errorObject) {
+      error.textContent = '更換密碼時發生問題，舊密碼仍然有效。';
+      return;
+    }
+    var button = byId('change-password');
+    button.disabled = true;
+    status.textContent = '正在用新密碼重新加密，請稍候…';
+    enqueueVault(function () {
+      if (epoch !== vaultEpoch || session !== viewSession) return null;
+      return Vault.create(first, snapshot).then(function (created) {
+        if (epoch !== vaultEpoch || session !== viewSession) return null;
+        var saved = storageSet(VAULT_KEY, JSON.stringify(created.envelope));
+        if (!saved) {
+          error.textContent = '瀏覽器沒有把新密碼存下來（可能是無痕模式）。舊密碼仍然有效。';
+          status.textContent = '';
+          return null;
+        }
+        state.cryptoKey = created.key;
+        state.vaultSalt = created.salt;
+        state.vaultIterations = created.iterations;
+        eraseLegacySecrets();
+        status.textContent = '已換成新密碼。請自己記住，忘記後無法救回。';
+        return null;
+      }).catch(function (errorObject) {
+        if (epoch !== vaultEpoch || session !== viewSession) return null;
+        error.textContent = errorObject && errorObject.code === 'empty-password'
+          ? '請輸入新密碼。'
+          : '更換密碼時發生問題，舊密碼仍然有效。';
+        status.textContent = '';
+        return null;
+      }).then(function () {
+        button.disabled = false;
+      });
+    });
+  }
+
+  function wipeStorage() {
+    viewSession += 1;
+    vaultEpoch += 1;
+    state.loadingPrices = false;
+    chartToken += 1;
+    byId('app').hidden = true;
+    closeDialogs();
+    [
+      VAULT_KEY,
+      HOLDINGS_KEY,
+      SETTINGS_KEY,
+      TRANSACTIONS_KEY,
+      QUOTES_KEY,
+      HISTORY_KEY,
+      SORT_KEY,
+      INDEX_KEY,
+    ].forEach(storageRemove);
+    eraseLegacySecrets();
+    state.cryptoKey = null;
+    state.vaultSalt = null;
+    state.vaultIterations = 0;
+    state.holdings = [];
+    state.transactions = [];
+    state.settings = defaultSettings();
+    state.quotes = {};
+    state.historyStore = {};
+    state.sort = { key: '', dir: 'asc' };
+    state.indexSymbol = 'FOREXCOM:DJI';
+    state.selectedId = null;
+    state.chartPoints = null;
+    closeDialogs();
+    applyTheme();
+    clearSensitiveDom();
+    showGate('setup');
+  }
+
+  function init() {
+    bindEvents();
+    if (typeof Vault === 'undefined' || !Vault.supported()) {
+      showGate('unsupported');
+      return;
+    }
+    var raw = storageGet(VAULT_KEY);
+    if (raw) {
+      if (!Vault.parseEnvelope(raw)) {
+        showGate('corrupt');
+        return;
+      }
+      showGate('unlock');
+      return;
+    }
+    showGate('setup');
   }
 
   init();

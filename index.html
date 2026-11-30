@@ -8,7 +8,7 @@
   <title>美股投資組合</title>
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <meta name="description" content="在瀏覽器裡記錄美股持股、成本與損益。資料只存在這台裝置。">
+  <meta name="description" content="在瀏覽器裡記錄美股持股、成本與損益。資料用密碼加密後只存在這台裝置。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
     <div class="wrap">
       <p class="eyebrow">學習用小工具</p>
       <h1>美股投資組合</h1>
-      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。所有資料只留在這台瀏覽器，不會上傳。</p>
+      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。資料只留在這台瀏覽器，用你設定的密碼加密，不會上傳。</p>
     </div>
   </header>
 
@@ -28,6 +28,31 @@
       <p>這個工具需要 JavaScript。請用瀏覽器開啟，並允許 JavaScript。</p>
     </noscript>
 
+    <!-- 解鎖前只顯示這張卡片。持股和金鑰在 #app，預設先藏起來。 -->
+    <section id="gate" class="panel gate-card" aria-labelledby="gate-title">
+      <h2 id="gate-title">正在準備</h2>
+      <p id="gate-lead" class="hint">正在確認這台瀏覽器裡的資料。</p>
+      <form id="gate-form" hidden method="post" action="#gate">
+        <label for="gate-password" id="gate-password-label">密碼</label>
+        <input id="gate-password" name="gate-password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        <div id="gate-again">
+          <label for="gate-password-2">再輸入一次</label>
+          <input id="gate-password-2" name="gate-password-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        </div>
+        <p id="gate-weak" class="gentle" hidden></p>
+        <p id="gate-error" class="form-error trouble" role="alert"></p>
+        <p id="gate-status" class="hint" role="status"></p>
+        <div class="dialog-actions">
+          <button type="submit" class="btn primary" id="gate-submit">解鎖</button>
+        </div>
+      </form>
+      <div id="gate-wipe-box" class="warn-box" hidden>
+        <p id="gate-wipe-text"></p>
+        <button type="button" class="btn danger" id="gate-wipe">清除所有資料</button>
+      </div>
+    </section>
+
+    <div id="app" hidden>
     <!-- 上方四個合計數字，由 app.js 填入 -->
     <section class="summary" aria-label="投資組合合計">
       <article class="summary-card">
@@ -56,6 +81,7 @@
       <button type="button" class="btn" id="template-btn">下載空白範本</button>
       <button type="button" class="btn" id="import-btn">匯入 CSV</button>
       <button type="button" class="btn" id="settings-open">設定</button>
+      <button type="button" class="btn" id="lock-btn">鎖定</button>
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
 
@@ -146,12 +172,13 @@
       <p id="chart-message" class="hint" role="status"></p>
       <div id="price-chart" class="chart-box" role="img" aria-label="歷史股價走勢圖"></div>
     </section>
+    </div>
   </main>
 
   <footer class="site-footer">
     <div class="wrap">
       <p>股價來自 Twelve Data，可能有延遲，只適合學習，不構成投資建議。</p>
-      <p>持股與金鑰存在這台瀏覽器的 localStorage，不會上傳到這個網站。</p>
+      <p>持股、交易與金鑰會先加密，再存在這台瀏覽器的 localStorage，不會上傳到這個網站。忘記密碼就無法救回。</p>
     </div>
   </footer>
 
@@ -278,7 +305,7 @@
   </dialog>
 
   <dialog id="settings-dialog">
-    <form id="settings-form">
+    <form id="settings-form" method="post" action="#settings-dialog">
       <h2>設定</h2>
       <label for="api-key">Twelve Data API 金鑰</label>
       <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="貼上你的免費金鑰">
@@ -286,7 +313,7 @@
         <input id="show-key" type="checkbox">
         顯示金鑰
       </label>
-      <p class="hint">金鑰只存在這台瀏覽器，用來向 Twelve Data 查股價。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
+      <p class="hint">金鑰只存在這台瀏覽器，而且跟持股一起加密，用來向 Twelve Data 查股價。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
       <p class="hint">免費方案大約每分鐘 8 檔、每天 800 次。金鑰不要貼到 GitHub。</p>
       <div class="dialog-actions">
         <button type="button" class="btn primary" id="save-key">儲存金鑰</button>
@@ -297,6 +324,28 @@
         <label><input type="radio" name="color-mode" value="tw"> 紅漲綠跌（台灣常見）</label>
       </fieldset>
       <p class="hint">顏色會立刻套用並記住。錯誤訊息固定是褐色，不會跟著漲跌顏色對調。</p>
+      <fieldset>
+        <legend>更換密碼</legend>
+        <p class="hint">你已經解鎖，所以只要設定新密碼。換完會重新加密，舊密碼就不能再用。忘記新密碼一樣無法救回，這個網站沒有重設信件。</p>
+        <label for="new-password">新密碼</label>
+        <input id="new-password" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label for="new-password-2">再輸入一次新密碼</label>
+        <input id="new-password-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <p id="password-weak" class="gentle" hidden></p>
+        <p id="password-error" class="form-error trouble" role="alert"></p>
+        <p id="password-status" class="hint" role="status"></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn primary" id="change-password">更換密碼</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>清除資料</legend>
+        <p class="trouble">忘記密碼就無法救回持股、交易和 API 金鑰。若要放棄這份資料，可以清除這台瀏覽器裡的全部內容。清除後無法復原。</p>
+        <p id="settings-wipe-hint" class="trouble" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn danger" id="settings-wipe">清除所有資料</button>
+        </div>
+      </fieldset>
       <div class="dialog-actions">
         <button type="button" class="btn" id="settings-close">關閉</button>
       </div>
@@ -310,13 +359,15 @@
     3. portfolio.js 計算
     4. prices.js 查股價
     5. chart-view.js 把價格畫出來
-    6. app.js 把按鈕和畫面接起來
+    6. vault.js 用密碼加密持股與設定
+    7. app.js 把按鈕和畫面接起來
   -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
   <script src="portfolio.js"></script>
   <script src="prices.js"></script>
   <script src="chart-view.js"></script>
+  <script src="vault.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
