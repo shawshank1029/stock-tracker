@@ -698,6 +698,55 @@ a { color: #1d4e89; }
   .toolbar .btn { width: 100%; }
 }
 
+/* 解鎖前的密碼卡。輸入字級維持 16px，避免手機 Safari 一點輸入框就把畫面放大。 */
+.gate-card {
+  width: min(100%, 34rem);
+  margin: 8px auto 0;
+  padding: 20px 20px 16px;
+}
+
+.gate-card h2 { margin: 0 0 8px; }
+
+#gate-status:empty { display: none; }
+
+.gate-card input {
+  font-size: 16px;
+}
+
+.gentle {
+  color: var(--clay);
+  font-weight: 700;
+  margin: 8px 0 0;
+}
+
+.warn-box {
+  margin-top: 18px;
+  padding: 12px 12px 14px;
+  border: 1px solid #efd3b0;
+  border-radius: 12px;
+  background: #fff6ea;
+}
+
+.warn-box p { margin: 0 0 10px; }
+
+.gate-card .btn.primary,
+.gate-card .btn.danger {
+  min-height: 44px;
+}
+
+@media (max-width: 460px) {
+  .gate-card .dialog-actions { justify-content: stretch; }
+
+  .gate-card .dialog-actions .btn,
+  .gate-card .warn-box .btn {
+    width: 100%;
+  }
+}
+
+#settings-dialog input[type="password"] {
+  font-size: 16px;
+}
+
 /* 美股頁與台股頁共用的市場切換。放在頁首深色區塊上，所以連結用淺色。 */
 .market-nav {
   display: flex;
