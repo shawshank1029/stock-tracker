@@ -23,6 +23,21 @@ function test(name, fn) {
   }
 }
 
+test('台股金額寫成 NT$，不會變成 $ 或 US$', function () {
+  assert.strictEqual(TwHoldings.formatTwd(580), 'NT$580.00');
+  assert.strictEqual(TwHoldings.formatTwd(1040), 'NT$1,040.00');
+  assert.strictEqual(TwHoldings.formatTwd(150.5), 'NT$150.50');
+  assert.strictEqual(TwHoldings.formatTwd(15), 'NT$15.00');
+  assert.strictEqual(TwHoldings.formatTwd(-1.5), '-NT$1.50');
+  assert.strictEqual(TwHoldings.formatTwd(0), 'NT$0.00');
+  assert.strictEqual(TwHoldings.formatTwd(NaN), '—');
+  ['NT$580.00', 'NT$1,040.00', '-NT$1.50'].forEach(function (text) {
+    assert.ok(text.indexOf('US$') === -1);
+    assert.ok(!/^\$/.test(text));
+    assert.ok(text.indexOf('NT$') !== -1);
+  });
+});
+
 test('台股代號接受上市、ETF 與上櫃常見寫法', function () {
   ['2330', '0050', '00878', '006208', '00631L', '6488'].forEach(function (code) {
     assert.strictEqual(TwHoldings.codeError(code), null);

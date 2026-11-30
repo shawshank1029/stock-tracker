@@ -169,7 +169,13 @@
       var currency = (options && options.currency) || 'USD';
       var money = currency === 'TWD'
         ? { format: function (value) {
-          return 'NT$' + new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 }).format(value);
+          if (typeof TwHoldings !== 'undefined' && TwHoldings.formatTwd) return TwHoldings.formatTwd(value);
+          var n = Number(value);
+          var amount = new Intl.NumberFormat('zh-TW', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          }).format(Math.abs(n));
+          return (n < 0 ? '-' : '') + 'NT$' + amount;
         } }
         : new Intl.NumberFormat('zh-TW', {
           style: 'currency',

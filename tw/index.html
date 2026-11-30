@@ -17,11 +17,11 @@
 <body class="theme-tw">
   <header class="site-header">
     <div class="wrap">
-      <p class="eyebrow">學習用小工具</p>
-      <nav class="market-nav" aria-label="市場">
-        <a href="../">美股</a>
-        <a href="./" aria-current="page">台股</a>
+      <nav class="market-switch" aria-label="市場">
+        <a href="../">🇺🇸 美股</a>
+        <a href="./" aria-current="page">🇹🇼 台股</a>
       </nav>
+      <p class="eyebrow">學習用小工具</p>
       <h1>台股投資組合</h1>
       <p class="lede">記下上市與上櫃的持股和每股成本。漲跌用紅漲綠跌。清單只留在這台瀏覽器，和美股那一頁分開。</p>
     </div>
@@ -63,7 +63,7 @@
 
     <section class="panel csv-panel" aria-labelledby="csv-heading">
       <h2 id="csv-heading">持股 CSV</h2>
-      <p class="hint">欄位是「代號,股數,成本」。成本是每股平均成本，單位是新台幣，不是這一筆一共花了多少。可以直接看、改、複製或貼上。按「套用」會先預覽，確認後才寫進這台瀏覽器。</p>
+      <p class="hint">欄位是「代號,股數,成本」。成本是每股平均成本，單位是新台幣（NT$），不是這一筆一共花了多少。可以直接看、改、複製或貼上。按「套用」會先預覽，確認後才寫進這台瀏覽器。</p>
       <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
       <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
       <p id="csv-editor-note" class="hint"></p>
@@ -150,7 +150,7 @@
         <tbody id="holdings-body"></tbody>
       </table>
     </div>
-    <p id="empty-state" class="empty-state" hidden>還沒有持股。按「新增持股」輸入代號、股數和每股成本，或在上方「持股 CSV」貼上清單再按「套用」。也可以先下載空白範本。</p>
+    <p id="empty-state" class="empty-state" hidden>還沒有持股。按「新增持股」輸入代號、股數和每股成本（新台幣 NT$），或在上方「持股 CSV」貼上清單再按「套用」。也可以先下載空白範本。</p>
 
     <section id="chart-panel" class="panel" hidden>
       <div class="chart-head">
@@ -185,12 +185,12 @@
   <dialog id="add-dialog">
     <form id="add-form">
       <h2>新增持股</h2>
-      <p class="hint">代號用台股代碼，例如 2330、0050、00878，上櫃也可以。成本是每股平均買進價格，單位是新台幣。</p>
+      <p class="hint">代號用台股代碼，例如 2330、0050、00878，上櫃也可以。成本是每股平均買進價格，單位是新台幣（NT$）。</p>
       <label for="add-ticker">代號</label>
       <input id="add-ticker" type="text" autocomplete="off" inputmode="text" spellcheck="false" placeholder="2330">
       <label for="add-shares">股數</label>
       <input id="add-shares" type="text" inputmode="decimal" autocomplete="off">
-      <label for="add-cost">每股成本（新台幣）</label>
+      <label for="add-cost">每股成本（新台幣 NT$）</label>
       <input id="add-cost" type="text" inputmode="decimal" autocomplete="off">
       <p id="add-error" class="form-error trouble" role="alert"></p>
       <div class="dialog-actions">
@@ -207,7 +207,7 @@
       <p class="hint">新的每股成本 =（原股數 × 原成本 + 買進股數 × 買進價格）÷ 新的總股數。</p>
       <label for="buy-shares">買進股數</label>
       <input id="buy-shares" type="text" inputmode="decimal" autocomplete="off">
-      <label for="buy-price">買進價格（每股，新台幣）</label>
+      <label for="buy-price">買進價格（每股，新台幣 NT$）</label>
       <input id="buy-price" type="text" inputmode="decimal" autocomplete="off">
       <p id="buy-error" class="form-error trouble" role="alert"></p>
       <div class="dialog-actions">
@@ -239,7 +239,7 @@
       <p class="hint">這裡直接改股數和每股成本，不會用加碼公式重算。代號不能在這裡改。</p>
       <label for="edit-shares">股數</label>
       <input id="edit-shares" type="text" inputmode="decimal" autocomplete="off">
-      <label for="edit-cost">每股成本（新台幣）</label>
+      <label for="edit-cost">每股成本（新台幣 NT$）</label>
       <input id="edit-cost" type="text" inputmode="decimal" autocomplete="off">
       <p id="edit-error" class="form-error trouble" role="alert"></p>
       <div class="dialog-actions">
@@ -263,7 +263,7 @@
   <dialog id="import-dialog">
     <form id="import-form">
       <h2>套用 CSV</h2>
-      <p class="hint">成本欄是每股平均成本（新台幣）。例如 10 股、成本 580，每股就是 580 元，不是總共 580 元。</p>
+      <p class="hint">成本欄是每股平均成本，單位是新台幣（NT$）。例如 10 股、成本 580，每股就是 NT$580，不是一共 NT$580。</p>
       <fieldset>
         <legend>和目前清單的關係</legend>
         <label><input type="radio" name="import-mode" value="merge" checked> 合併到現有持股</label>
