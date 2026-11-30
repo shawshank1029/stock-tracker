@@ -15,6 +15,9 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="theme-tw">
+  <script>
+    if (location.hash.indexOf('#share=') === 0) document.documentElement.classList.add('share-pending');
+  </script>
   <header class="site-header">
     <div class="wrap">
       <nav class="market-switch" aria-label="市場">
@@ -36,6 +39,14 @@
     <noscript>
       <p>這個工具需要 JavaScript。請用瀏覽器開啟，並允許 JavaScript。</p>
     </noscript>
+
+    <div id="share-banner" class="share-banner" hidden>
+      <div>
+        <p id="share-banner-text">分享檢視</p>
+        <p id="share-error" class="trouble" hidden></p>
+      </div>
+      <a id="share-own-link" href="./">開啟我自己的台股頁</a>
+    </div>
 
     <section class="summary" aria-label="投資組合合計">
       <article class="summary-card">
@@ -61,9 +72,16 @@
     <div class="toolbar">
       <button type="button" class="btn primary" id="add-open">新增持股</button>
       <button type="button" class="btn" id="refresh-btn">更新股價</button>
+      <button type="button" class="btn" id="share-btn">產生分享連結</button>
       <button type="button" class="btn" id="template-btn">下載空白範本</button>
       <button type="button" class="btn" id="import-btn">匯入 CSV</button>
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
+    </div>
+
+    <div id="share-fallback" class="share-fallback" hidden>
+      <p>無法寫入剪貼簿。請選取下面的連結自行複製。</p>
+      <label class="visually-hidden" for="share-url-box">分享連結</label>
+      <textarea id="share-url-box" readonly rows="3" spellcheck="false" autocomplete="off"></textarea>
     </div>
 
     <section class="panel drive-panel" id="drive-panel" aria-labelledby="drive-heading">
@@ -171,7 +189,7 @@
             <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="cost">總成本<span class="arrow" aria-hidden="true"></span></button></th>
             <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="pl">損益<span class="arrow" aria-hidden="true"></span></button></th>
             <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="plPct">損益%<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col">操作</th>
+            <th scope="col" class="col-actions">操作</th>
           </tr>
         </thead>
         <tbody id="holdings-body"></tbody>
@@ -325,9 +343,11 @@
   <script src="../portfolio.js"></script>
   <script src="../chart-view.js"></script>
   <script src="holdings.js"></script>
+  <script src="share.js"></script>
   <script src="prices.js"></script>
   <script src="../config.js"></script>
   <script src="../drive-sync.js"></script>
   <script src="app.js"></script>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
