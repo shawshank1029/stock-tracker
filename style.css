@@ -137,6 +137,9 @@ main { padding: 22px 0 48px; }
   padding: 0;
   min-width: 0;
   max-width: 100%;
+  /* 大盤嵌入圖若撐出自己的框，仍要點得到這張卡片。 */
+  position: relative;
+  z-index: 2;
 }
 
 .csv-panel h2 { margin: 0; }
@@ -146,9 +149,10 @@ main { padding: 22px 0 48px; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: 100%;
+  width: calc(100% + 2px);
   min-height: 52px;
-  margin: 0;
+  /* 蓋住卡片 1px 邊框，滑鼠點在外緣也會展開。 */
+  margin: -1px;
   padding: 14px 16px;
   border: 0;
   border-radius: 16px;
@@ -325,7 +329,14 @@ main { padding: 22px 0 48px; }
 
 .index-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.index-widget { height: 460px; width: 100%; margin-top: 8px; }
+.index-widget {
+  height: 460px;
+  width: 100%;
+  margin-top: 8px;
+  position: relative;
+  z-index: 0;
+  overflow: hidden;
+}
 
 .tradingview-widget-container,
 .tradingview-widget-container__widget { height: 100%; width: 100%; }
@@ -748,26 +759,63 @@ a { color: #1d4e89; }
   font-size: 16px;
 }
 
-/* 美股頁與台股頁共用的市場切換。放在頁首深色區塊上，所以連結用淺色。 */
-.market-nav {
+/* 美股頁與台股頁共用。放在頁首最上方，深色底上用淺色字，目前這一頁填上淺色底。 */
+.market-switch {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 12px;
+  width: min(100%, 36rem);
+  margin: 0 0 18px;
+  border: 2px solid rgba(246, 241, 230, 0.9);
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.18);
 }
 
-.market-nav a {
+.market-switch a {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 14px 18px;
   color: #f6f1e6;
   text-decoration: none;
+  font-size: 1.7rem;
   font-weight: 700;
-  border: 1px solid rgba(246, 241, 230, 0.45);
-  border-radius: 999px;
-  padding: 4px 12px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
 }
 
-.market-nav a[aria-current="page"] {
+.market-switch a + a {
+  border-left: 2px solid rgba(246, 241, 230, 0.9);
+}
+
+.market-switch a:hover {
+  background: rgba(246, 241, 230, 0.16);
+}
+
+.market-switch a[aria-current="page"] {
   background: #f6f1e6;
   color: #1c3b32;
+}
+
+.market-switch a[aria-current="page"]:hover {
+  background: #fffaf2;
+}
+
+.market-switch a:focus-visible {
+  outline: 3px solid #e09a3e;
+  outline-offset: -4px;
+}
+
+@media (max-width: 720px) {
+  .market-switch { width: 100%; margin-bottom: 14px; }
+
+  .market-switch a {
+    min-height: 52px;
+    padding: 10px 8px;
+    font-size: 1.25rem;
+    letter-spacing: 0;
+  }
 }
 
 .index-stats {

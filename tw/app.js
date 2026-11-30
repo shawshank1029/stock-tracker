@@ -15,6 +15,7 @@
  *   stock-tracker.tw.sort         排序
  *   stock-tracker.tw.chart        個股圖的區間和折線或 K 線
  *   stock-tracker.tw.indexView    大盤頁籤和區間
+ *   stock-tracker.tw.csvOpen      持股 CSV 是否展開（"1" 展開，其餘收合）
  */
 (function () {
   'use strict';
@@ -30,6 +31,7 @@
   var SORT_KEY = 'stock-tracker.tw.sort';
   var CHART_KEY = 'stock-tracker.tw.chart';
   var INDEX_VIEW_KEY = 'stock-tracker.tw.indexView';
+  var CSV_OPEN_KEY = 'stock-tracker.tw.csvOpen';
 
   var state = {
     holdings: [],
@@ -57,6 +59,7 @@
     sellId: null,
     editId: null,
     csvBaseline: null,
+    csvOpen: false,
   };
 
   var chartToken = 0;
@@ -96,12 +99,7 @@
   }
 
   function formatMoney(value) {
-    // 這個環境的 zh-TW 會把新台幣縮成「$」，和美元分不開，所以自己加上 NT$。
-    var amount = new Intl.NumberFormat('zh-TW', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Math.abs(value));
-    return (value < 0 ? '-' : '') + 'NT$' + amount;
+    return TwHoldings.formatTwd(value);
   }
 
   function formatSignedMoney(value) {
@@ -539,7 +537,7 @@
       var day = document.createElement('div');
       var direction = Number.isFinite(quote.dayChange) ? quote.dayChange : quote.dayChangeRatio;
       day.className = 'sub ' + signClass(direction);
-      var changeText = Number.isFinite(quote.dayChange) ? formatPlain(quote.dayChange) : '';
+      var changeText = Number.isFinite(quote.dayChange) ? formatSignedMoney(quote.dayChange) : '';
       var pctText = Number.isFinite(quote.dayChangeRatio) ? formatPct(quote.dayChangeRatio) : '';
       day.textContent = [changeText, pctText ? '（' + pctText + '）' : ''].filter(Boolean).join('');
       wrap.appendChild(day);
@@ -839,10 +837,7 @@
       upColor: colors.up,
       downColor: colors.down,
       priceFormatter: function (price) {
-        return 'NT$' + Number(price).toLocaleString('zh-TW', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
+        return TwHoldings.formatTwd(price);
       },
       slot: 'price',
     });
@@ -1191,6 +1186,23 @@
     URL.revokeObjectURL(url);
   }
 
+  function loadCsvOpen() {
+    return storageGet(CSV_OPEN_KEY) === '1';
+  }
+
+  // 收合時只留標題列。展開或收合都會記住，而且不會改到美股頁的同一項設定。
+  function setCsvOpen(open) {
+    state.csvOpen = !!open;
+    var panel = byId('csv-panel');
+    var body = byId('csv-body');
+    var button = byId('csv-toggle');
+    panel.classList.toggle('is-open', state.csvOpen);
+    body.hidden = !state.csvOpen;
+    button.setAttribute('aria-expanded', state.csvOpen ? 'true' : 'false');
+    button.querySelector('.csv-toggle-word').textContent = state.csvOpen ? '收合' : '展開';
+    storageSet(CSV_OPEN_KEY, state.csvOpen ? '1' : '0');
+  }
+
   function syncCsvEditor(force) {
     var next = TwHoldings.holdingsToCsv(state.holdings);
     var area = byId('csv-text');
@@ -1212,9 +1224,9 @@
     if (csvEditorIsDirty()) {
       text = '文字已修改，尚未儲存。按「套用」會先顯示預覽；按「還原成目前持股」可放棄修改。';
     } else if (state.holdings.length === 0) {
-      text = '目前沒有持股。請在標題下一列貼上資料，例如 2330,1000,580。成本是每股平均成本。';
+      text = '目前沒有持股。請在標題下一列貼上資料，例如 2330,1000,580。成本欄是每股平均成本，單位是新台幣（NT$）。';
     } else {
-      text = '這段文字與目前儲存的持股相同。成本是每股平均成本。';
+      text = '這段文字與目前儲存的持股相同。成本欄是每股平均成本，單位是新台幣（NT$）。';
     }
     if (note.textContent !== text) note.textContent = text;
   }
@@ -1489,6 +1501,9 @@
       selectHolding(row.dataset.id);
     });
 
+    byId('csv-toggle').addEventListener('click', function () {
+      setCsvOpen(!state.csvOpen);
+    });
     byId('refresh-btn').addEventListener('click', function () { refreshQuotes(true); });
     byId('template-btn').addEventListener('click', downloadTemplate);
     byId('import-btn').addEventListener('click', function () { byId('csv-file').click(); });
@@ -1618,6 +1633,7 @@
     loadChartPrefs();
     loadIndexView();
     bindEvents();
+    setCsvOpen(loadCsvOpen());
     syncCsvEditor(true);
     render();
     renderHolder({ force: true });
