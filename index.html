@@ -18,6 +18,10 @@
   <header class="site-header">
     <div class="wrap">
       <p class="eyebrow">學習用小工具</p>
+      <nav class="market-nav" aria-label="市場">
+        <a href="./" aria-current="page">美股</a>
+        <a href="tw/">台股</a>
+      </nav>
       <h1>美股投資組合</h1>
       <p class="lede">記下持股和成本，看看現在賺多少、賠多少。資料只留在這台瀏覽器，用你設定的密碼加密，不會上傳。</p>
     </div>
@@ -85,17 +89,27 @@
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
 
-    <!-- 手機上直接看、改、貼上持股 CSV，套用時仍走原本的匯入預覽 -->
-    <section class="panel csv-panel" aria-labelledby="csv-heading">
-      <h2 id="csv-heading">持股 CSV</h2>
-      <p class="hint">這裡就是目前的持股（代號,股數,成本，成本是每股）。可以直接修改、複製或貼上。按「套用」會先預覽，可選單位成本或總成本、合併或取代，確認後才儲存。</p>
-      <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
-      <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
-      <p id="csv-editor-note" class="hint"></p>
-      <div class="csv-actions">
-        <button type="button" class="btn" id="csv-copy">複製</button>
-        <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
-        <button type="button" class="btn primary" id="csv-apply">套用</button>
+    <!-- 預設收合，避免在手機上不小心點到文字框。點標題才展開。 -->
+    <section class="panel csv-panel" id="csv-panel">
+      <h2>
+        <button type="button" class="csv-toggle" id="csv-toggle" aria-expanded="false" aria-controls="csv-body">
+          <span id="csv-heading">持股 CSV</span>
+          <span class="csv-toggle-state">
+            <span class="csv-toggle-word">展開</span>
+            <span class="csv-chevron" aria-hidden="true"></span>
+          </span>
+        </button>
+      </h2>
+      <div id="csv-body" class="csv-body" hidden>
+        <p class="hint">這裡就是目前的持股（代號,股數,成本，成本是每股）。可以直接修改、複製或貼上。按「套用」會先預覽，可選單位成本或總成本、合併或取代，確認後才儲存。</p>
+        <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
+        <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
+        <p id="csv-editor-note" class="hint"></p>
+        <div class="csv-actions">
+          <button type="button" class="btn" id="csv-copy">複製</button>
+          <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
+          <button type="button" class="btn primary" id="csv-apply">套用</button>
+        </div>
       </div>
     </section>
 
@@ -163,7 +177,7 @@
         <tbody id="holdings-body"></tbody>
       </table>
     </div>
-    <p id="empty-state" class="empty-state" hidden>還沒有持股。你可以按「新增持股」一檔一檔輸入，或到上方「持股 CSV」貼上清單再按「套用」。也可以先「下載空白範本」，用 Excel 填好再匯入。</p>
+    <p id="empty-state" class="empty-state" hidden>還沒有持股。你可以按「新增持股」一檔一檔輸入，或點上方「持股 CSV」展開後貼上清單再按「套用」。也可以先「下載空白範本」，用 Excel 填好再匯入。</p>
 
     <section id="chart-panel" class="panel" hidden>
       <div class="chart-head">

@@ -10,6 +10,7 @@
  *   stock-tracker.history     今天查過的走勢，同一天不重查（沒加密）
  *   stock-tracker.sort        上次用哪個欄位排序（沒加密）
  *   stock-tracker.index       上次看的大盤代號（沒加密）
+ *   stock-tracker.csvOpen     持股 CSV 是否展開（沒加密，只有展開或收合）
  * 舊版的 holdings / settings / transactions 明文，會在第一次設定密碼時收進 vault 再刪掉。
  */
 (function () {
@@ -23,6 +24,7 @@
   var HISTORY_KEY = 'stock-tracker.history';
   var SORT_KEY = 'stock-tracker.sort';
   var INDEX_KEY = 'stock-tracker.index';
+  var CSV_OPEN_KEY = 'stock-tracker.csvOpen';
 
   var state = {
     holdings: [],
@@ -39,6 +41,7 @@
     importText: '',
     importReplaceArmed: false,
     csvBaseline: null,
+    csvOpen: false,
     sellConfirmRemove: false,
     buyId: null,
     sellId: null,
@@ -859,6 +862,23 @@
     setStatus('已刪除 ' + holding.ticker + '。');
   }
 
+  function loadCsvOpen() {
+    return storageGet(CSV_OPEN_KEY) === '1';
+  }
+
+  // 收合時只留標題列。展開或收合都會記住，下次打開同一台瀏覽器還在。
+  function setCsvOpen(open) {
+    state.csvOpen = !!open;
+    var panel = byId('csv-panel');
+    var body = byId('csv-body');
+    var button = byId('csv-toggle');
+    panel.classList.toggle('is-open', state.csvOpen);
+    body.hidden = !state.csvOpen;
+    button.setAttribute('aria-expanded', state.csvOpen ? 'true' : 'false');
+    button.querySelector('.csv-toggle-word').textContent = state.csvOpen ? '收合' : '展開';
+    storageSet(CSV_OPEN_KEY, state.csvOpen ? '1' : '0');
+  }
+
   function downloadTemplate() {
     var blob = new Blob([Portfolio.csvTemplate()], { type: 'text/csv;charset=utf-8' });
     var url = URL.createObjectURL(blob);
@@ -1211,6 +1231,9 @@
 
     byId('refresh-btn').addEventListener('click', function () { refreshPrices(); });
     byId('template-btn').addEventListener('click', downloadTemplate);
+    byId('csv-toggle').addEventListener('click', function () {
+      setCsvOpen(!state.csvOpen);
+    });
     byId('csv-text').addEventListener('input', renderCsvEditorNote);
     byId('csv-copy').addEventListener('click', copyCsvText);
     byId('csv-reload').addEventListener('click', function () {
@@ -1559,6 +1582,7 @@
     byId('gate').hidden = true;
     byId('app').hidden = false;
     applyTheme();
+    setCsvOpen(loadCsvOpen());
     render();
     setIndex(state.indexSymbol);
     if (state.holdings.length > 0 && state.settings.apiKey) refreshPrices();
