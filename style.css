@@ -649,3 +649,36 @@ a { color: #1d4e89; }
 
   .toolbar .btn { width: 100%; }
 }
+
+/* 美股頁與台股頁共用的市場切換。放在頁首深色區塊上，所以連結用淺色。 */
+.market-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.market-nav a {
+  color: #f6f1e6;
+  text-decoration: none;
+  font-weight: 700;
+  border: 1px solid rgba(246, 241, 230, 0.45);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.market-nav a[aria-current="page"] {
+  background: #f6f1e6;
+  color: #1c3b32;
+}
+
+.index-stats {
+  margin: 8px 0 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-card .figure {
+  white-space: nowrap;
+  font-size: clamp(1rem, 3.2vw, 1.45rem);
+}

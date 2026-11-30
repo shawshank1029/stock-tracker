@@ -5,20 +5,23 @@
  * 市值圓餅圖仍用 Chart.js。
  *
  * 每次重畫個股圖要先 chart.remove()，否則同一個容器會留下舊圖。
+ * options 都可省略：不傳時仍是美元、有成交量、只保留一張個股圖。
+ * 台股頁會傳 pricePrefix、hideVolume，並用 slot 同時留著個股圖和加權指數。
  */
 (function () {
   'use strict';
 
-  var priceChart = null;
+  var charts = {};
   var pieChart = null;
 
   var PIE_COLORS = ['#1c3b32', '#c46b2c', '#1d4e89', '#8a6a2f', '#6b4c7a', '#3d6b58', '#a33b3b', '#4d6d7a'];
   var OTHER_COLOR = '#b9aea0';
 
-  function clear() {
-    if (priceChart) {
-      priceChart.remove();
-      priceChart = null;
+  function clear(slot) {
+    var key = slot || 'price';
+    if (charts[key]) {
+      charts[key].remove();
+      delete charts[key];
     }
   }
 
@@ -51,15 +54,23 @@
   // style 是 'line' 或 'candle'。upColor / downColor 跟著綠漲紅跌或紅漲綠跌。
   function render(container, points, options) {
     if (typeof LightweightCharts === 'undefined') return false;
-    clear();
+    var slot = (options && options.slot) || 'price';
+    clear(slot);
     var bars = uniqueBars(points);
     if (!bars.length) return false;
     var style = options && options.style === 'candle' ? 'candle' : 'line';
     var up = (options && options.upColor) || '#0b7a43';
     var down = (options && options.downColor) || '#c62828';
+    var hideVolume = !!(options && options.hideVolume);
+    var formatPrice = (options && typeof options.priceFormatter === 'function')
+      ? options.priceFormatter
+      : function (price) {
+        var prefix = options && options.pricePrefix != null ? options.pricePrefix : 'US$';
+        return prefix + Number(price).toFixed(2);
+      };
 
     try {
-      priceChart = LightweightCharts.createChart(container, {
+      var priceChart = LightweightCharts.createChart(container, {
         autoSize: true,
         layout: {
           background: { type: 'solid', color: '#fffaf2' },
@@ -75,9 +86,10 @@
         crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
         localization: {
           locale: 'zh-TW',
-          priceFormatter: function (price) { return 'US$' + Number(price).toFixed(2); },
+          priceFormatter: formatPrice,
         },
       });
+      charts[slot] = priceChart;
 
       var priceSeries;
       if (style === 'candle') {
@@ -104,33 +116,38 @@
           return { time: point.date, value: point.close };
         }));
       }
-      priceSeries.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.28 } });
+      priceSeries.priceScale().applyOptions({
+        scaleMargins: { top: 0.08, bottom: hideVolume ? 0.08 : 0.28 },
+      });
 
       // 成交量畫在同一張圖的下方，用另一條價格軸，避免和股價擠在一起。
-      var volume = priceChart.addHistogramSeries({
-        priceScaleId: 'volume',
-        priceFormat: {
-          type: 'custom',
-          minMove: 1,
-          formatter: function (value) { return formatVolume(value); },
-        },
-      });
-      volume.setData(bars.map(function (point) {
-        var rising = point.close >= point.open;
-        var shares = Number.isFinite(point.volume) ? point.volume : 0;
-        return {
-          time: point.date,
-          value: shares,
-          color: withAlpha(rising ? up : down, 0.45),
-        };
-      }));
-      priceChart.priceScale('volume').applyOptions({
-        scaleMargins: { top: 0.78, bottom: 0 },
-      });
+      // 加權指數的公開日資料沒有成交量，台股頁會把 hideVolume 設為 true。
+      if (!hideVolume) {
+        var volume = priceChart.addHistogramSeries({
+          priceScaleId: 'volume',
+          priceFormat: {
+            type: 'custom',
+            minMove: 1,
+            formatter: function (value) { return formatVolume(value); },
+          },
+        });
+        volume.setData(bars.map(function (point) {
+          var rising = point.close >= point.open;
+          var shares = Number.isFinite(point.volume) ? point.volume : 0;
+          return {
+            time: point.date,
+            value: shares,
+            color: withAlpha(rising ? up : down, 0.45),
+          };
+        }));
+        priceChart.priceScale('volume').applyOptions({
+          scaleMargins: { top: 0.78, bottom: 0 },
+        });
+      }
       priceChart.timeScale().fitContent();
       return true;
     } catch (error) {
-      clear();
+      clear(slot);
       return false;
     }
   }
@@ -143,17 +160,22 @@
   }
 
   // slices: [{ label, value, ratio }]，ratio 是 0 到 1。
-  function renderPie(canvas, slices) {
+  function renderPie(canvas, slices, options) {
     if (typeof Chart === 'undefined') return false;
     clearPie();
     if (!slices || !slices.length) return false;
     try {
       Chart.defaults.font.family = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
-      var money = new Intl.NumberFormat('zh-TW', {
-        style: 'currency',
-        currency: 'USD',
-        maximumFractionDigits: 0,
-      });
+      var currency = (options && options.currency) || 'USD';
+      var money = currency === 'TWD'
+        ? { format: function (value) {
+          return 'NT$' + new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 }).format(value);
+        } }
+        : new Intl.NumberFormat('zh-TW', {
+          style: 'currency',
+          currency: 'USD',
+          maximumFractionDigits: 0,
+        });
       var percent = new Intl.NumberFormat('zh-TW', {
         style: 'percent',
         minimumFractionDigits: 1,
