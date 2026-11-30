@@ -22,8 +22,13 @@
         <a href="./" aria-current="page">美股</a>
         <a href="tw/">台股</a>
       </nav>
-      <h1>美股投資組合</h1>
-      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。資料只留在這台瀏覽器，用你設定的密碼加密，不會上傳。</p>
+      <h1 id="page-title">美股投資組合</h1>
+      <div id="holder-row" class="holder-row" hidden>
+        <label for="holder-name">持有人</label>
+        <input id="holder-name" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="例如王佳興">
+        <p class="holder-hint">選填。填了會顯示成「王佳興的美股組合」，並跟持股一起加密。</p>
+      </div>
+      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。資料用你設定的密碼加密後留在這台瀏覽器。連結 Google 雲端硬碟時，上傳的也是同一份密文。</p>
     </div>
   </header>
 
@@ -88,6 +93,17 @@
       <button type="button" class="btn" id="lock-btn">鎖定</button>
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
+
+    <section class="panel drive-panel" id="drive-panel" aria-labelledby="drive-heading">
+      <h2 id="drive-heading">Google 雲端硬碟</h2>
+      <p class="hint">連結你自己的 Google 帳號後，持股、交易、設定和持有人會同步到雲端硬碟裡只有這個網站能用的隱藏資料夾，看不到你的其他檔案。上傳的是已經用密碼加密的內容。另一台瀏覽器要用同一組密碼才能解開。</p>
+      <p id="drive-status" class="hint" role="status"></p>
+      <p id="drive-notice" class="drive-notice" hidden></p>
+      <div class="drive-actions">
+        <button type="button" class="btn" id="drive-connect">連結 Google 雲端硬碟</button>
+        <button type="button" class="btn" id="drive-disconnect" hidden>中斷連結</button>
+      </div>
+    </section>
 
     <!-- 預設收合，避免在手機上不小心點到文字框。點標題才展開。 -->
     <section class="panel csv-panel" id="csv-panel">
@@ -206,7 +222,7 @@
   <footer class="site-footer">
     <div class="wrap">
       <p>股價來自 Twelve Data，可能有延遲，只適合學習，不構成投資建議。</p>
-      <p>持股、交易與金鑰會先加密，再存在這台瀏覽器的 localStorage，不會上傳到這個網站。忘記密碼就無法救回。</p>
+      <p>持股、交易、持有人與金鑰會先加密，再存在這台瀏覽器。連結 Google 雲端硬碟時，上傳的仍是這份密文。忘記密碼就無法救回。</p>
     </div>
   </footer>
 
@@ -341,7 +357,7 @@
         <input id="show-key" type="checkbox">
         顯示金鑰
       </label>
-      <p class="hint">金鑰只存在這台瀏覽器，而且跟持股一起加密，用來向 Twelve Data 查股價。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
+      <p class="hint">金鑰只存在這台瀏覽器，而且跟持股一起加密，用來向 Twelve Data 查股價。若連結雲端硬碟，金鑰在同一份密文裡一起同步，不會另外以明文上傳。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
       <p class="hint">免費方案大約每分鐘 8 檔、每天 800 次。金鑰不要貼到 GitHub。</p>
       <div class="dialog-actions">
         <button type="button" class="btn primary" id="save-key">儲存金鑰</button>
@@ -388,7 +404,9 @@
     4. prices.js 查股價
     5. chart-view.js 把價格畫出來
     6. vault.js 用密碼加密持股與設定
-    7. app.js 把按鈕和畫面接起來
+    7. config.js 公開的 Google 用戶端 ID
+    8. drive-sync.js 同步到自己的雲端硬碟
+    9. app.js 把按鈕和畫面接起來
   -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
@@ -396,6 +414,8 @@
   <script src="prices.js"></script>
   <script src="chart-view.js"></script>
   <script src="vault.js"></script>
+  <script src="config.js"></script>
+  <script src="drive-sync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

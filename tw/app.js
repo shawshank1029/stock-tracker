@@ -5,6 +5,8 @@
  * 鍵名都帶 stock-tracker.tw.，不會讀到或蓋掉美股那一頁。
  *
  *   stock-tracker.tw.holdings     持股
+ *   stock-tracker.tw.holder       持有人（跟持股一起同步；這一頁沒有密碼）
+ *   stock-tracker.tw.updatedAt    上次修改時間，用來和雲端比較
  *   stock-tracker.tw.quotes       上次股價，以及今天是否已經查過
  *   stock-tracker.tw.months       上市個股的每月日線
  *   stock-tracker.tw.indexMonths  加權指數的每月日線
@@ -18,6 +20,8 @@
   'use strict';
 
   var HOLDINGS_KEY = 'stock-tracker.tw.holdings';
+  var HOLDER_KEY = 'stock-tracker.tw.holder';
+  var UPDATED_KEY = 'stock-tracker.tw.updatedAt';
   var QUOTES_KEY = 'stock-tracker.tw.quotes';
   var MONTHS_KEY = 'stock-tracker.tw.months';
   var INDEX_MONTHS_KEY = 'stock-tracker.tw.indexMonths';
@@ -29,6 +33,8 @@
 
   var state = {
     holdings: [],
+    holder: '',
+    savedUpdatedAt: '',
     quotes: {},
     quoteCheckedDay: '',
     quoteCheckedHour: -1,
@@ -56,6 +62,9 @@
   var chartToken = 0;
   var indexToken = 0;
   var confirmResolver = null;
+  var holderTimer = null;
+  var savedHolder = '';
+  var driveSession = null;
 
   function byId(id) {
     var node = document.getElementById(id);
@@ -174,10 +183,122 @@
     return result;
   }
 
+  function touchUpdated() {
+    state.savedUpdatedAt = new Date().toISOString();
+    storageSet(UPDATED_KEY, state.savedUpdatedAt);
+  }
+
   function persistHoldings() {
     if (!storageSet(HOLDINGS_KEY, JSON.stringify(state.holdings))) {
       setStatus('瀏覽器沒有把清單存下來（可能是無痕模式）。重新整理後持股會消失。');
+      return;
     }
+    touchUpdated();
+    if (driveSession) driveSession.onLocalChanged();
+  }
+
+  function renderHolder(options) {
+    var title = DriveSync.portfolioTitle('tw', state.holder);
+    byId('page-title').textContent = title;
+    document.title = title;
+    var input = byId('holder-name');
+    if ((options && options.force) || document.activeElement !== input) {
+      input.value = state.holder || '';
+    }
+  }
+
+  function persistHolder() {
+    var next = DriveSync.cleanHolder(state.holder);
+    var focused = document.activeElement === byId('holder-name');
+    state.holder = next;
+    renderHolder({ force: !focused });
+    if (next === savedHolder) return;
+    if (!storageSet(HOLDER_KEY, state.holder)) {
+      setStatus('瀏覽器沒有把持有人存下來（可能是無痕模式）。');
+      return;
+    }
+    savedHolder = next;
+    touchUpdated();
+    if (driveSession) driveSession.onLocalChanged();
+  }
+
+  function scheduleHolderSave() {
+    if (holderTimer) clearTimeout(holderTimer);
+    holderTimer = setTimeout(function () {
+      holderTimer = null;
+      persistHolder();
+    }, 400);
+  }
+
+  function loadHolder() {
+    var raw = storageGet(HOLDER_KEY);
+    state.holder = DriveSync.cleanHolder(typeof raw === 'string' ? raw : '');
+    savedHolder = state.holder;
+    var updated = storageGet(UPDATED_KEY);
+    state.savedUpdatedAt = typeof updated === 'string' ? updated : '';
+  }
+
+  function twCloudBody() {
+    return DriveSync.stringifyTw({
+      updatedAt: state.savedUpdatedAt || '',
+      holder: state.holder || '',
+      holdings: state.holdings,
+      transactions: [],
+      settings: {},
+    });
+  }
+
+  function inspectTwCloud(text) {
+    var doc = DriveSync.parseTw(text);
+    if (!doc) return { ok: false, error: 'corrupt' };
+    return {
+      ok: true,
+      empty: DriveSync.portfolioEmpty(doc),
+      updatedAt: doc.updatedAt || '',
+    };
+  }
+
+  function applyTwCloud(text) {
+    var doc = DriveSync.parseTw(text);
+    if (!doc) return { ok: false, error: 'corrupt' };
+    if (!storageSet(HOLDINGS_KEY, JSON.stringify(doc.holdings))) return { ok: false, error: 'storage' };
+    state.holdings = loadHoldings();
+    state.holder = doc.holder || '';
+    savedHolder = state.holder;
+    state.savedUpdatedAt = doc.updatedAt || '';
+    storageSet(HOLDER_KEY, state.holder);
+    if (state.savedUpdatedAt) storageSet(UPDATED_KEY, state.savedUpdatedAt);
+    renderHolder({ force: true });
+    render();
+    syncCsvEditor(true);
+    return { ok: true };
+  }
+
+  function mountDrive() {
+    if (typeof DriveSync === 'undefined') return;
+    var clientId = typeof GOOGLE_CLIENT_ID === 'string' ? GOOGLE_CLIENT_ID : '';
+    driveSession = DriveSync.mount({
+      market: 'tw',
+      clientId: clientId,
+      storage: { get: storageGet, set: storageSet, remove: function () {} },
+      storageKey: 'stock-tracker.drive.tw',
+      canSync: function () { return true; },
+      readLocal: twCloudBody,
+      localSnapshot: function () {
+        return {
+          present: true,
+          empty: state.holdings.length === 0,
+          updatedAt: state.savedUpdatedAt || '',
+        };
+      },
+      inspectRemote: inspectTwCloud,
+      applyRemote: applyTwCloud,
+      prepareUpload: function () {
+        if (!state.savedUpdatedAt) touchUpdated();
+        return twCloudBody();
+      },
+      onMirror: function (message) { setStatus(message); },
+    });
   }
 
   function loadQuotesBundle() {
@@ -1205,6 +1326,20 @@
   }
 
   function bindEvents() {
+    byId('holder-name').addEventListener('input', function () {
+      state.holder = byId('holder-name').value;
+      renderHolder();
+      scheduleHolderSave();
+    });
+    byId('holder-name').addEventListener('change', function () {
+      if (holderTimer) {
+        clearTimeout(holderTimer);
+        holderTimer = null;
+      }
+      state.holder = DriveSync.cleanHolder(byId('holder-name').value);
+      renderHolder({ force: true });
+      persistHolder();
+    });
     byId('add-open').addEventListener('click', openAdd);
     byId('add-cancel').addEventListener('click', function () { byId('add-dialog').close(); });
     byId('add-form').addEventListener('submit', function (event) {
@@ -1473,6 +1608,7 @@
 
   function init() {
     state.holdings = loadHoldings();
+    loadHolder();
     loadQuotesBundle();
     state.months = loadMap(MONTHS_KEY);
     state.indexMonths = loadMap(INDEX_MONTHS_KEY);
@@ -1484,6 +1620,8 @@
     bindEvents();
     syncCsvEditor(true);
     render();
+    renderHolder({ force: true });
+    mountDrive();
     var quoteJob = state.holdings.length && shouldAutoRefresh() ? refreshQuotes(false) : Promise.resolve();
     if (state.holdings.length && !shouldAutoRefresh() && Object.keys(state.quotes).length) {
       setStatus('目前顯示上次存下的股價。');

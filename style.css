@@ -77,6 +77,7 @@ h1 {
   margin: 0;
   font-size: 2rem;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .lede {
@@ -778,4 +779,67 @@ a { color: #1d4e89; }
 .summary-card .figure {
   white-space: nowrap;
   font-size: clamp(1rem, 3.2vw, 1.45rem);
+}
+
+.holder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+  max-width: 40rem;
+}
+
+.holder-row label {
+  font-weight: 700;
+  color: #f6f1e6;
+}
+
+.holder-row input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+  min-height: 44px;
+  font-size: 16px;
+  background: #fffaf2;
+}
+
+.holder-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #d7e4dc;
+  font-size: 0.92rem;
+}
+
+.drive-panel {
+  margin-top: 12px;
+  padding: 16px;
+}
+
+.drive-panel h2 { margin: 0 0 8px; }
+
+.drive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.drive-actions .btn { min-height: 44px; }
+
+.drive-notice {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+
+@media (max-width: 460px) {
+  .holder-row input {
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  .drive-actions { display: grid; grid-template-columns: 1fr; }
+
+  .drive-actions .btn { width: 100%; }
 }

@@ -22,8 +22,13 @@
         <a href="../">美股</a>
         <a href="./" aria-current="page">台股</a>
       </nav>
-      <h1>台股投資組合</h1>
-      <p class="lede">記下上市與上櫃的持股和每股成本。漲跌用紅漲綠跌。清單只留在這台瀏覽器，和美股那一頁分開。</p>
+      <h1 id="page-title">台股投資組合</h1>
+      <div id="holder-row" class="holder-row">
+        <label for="holder-name">持有人</label>
+        <input id="holder-name" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="例如王佳興">
+        <p class="holder-hint">選填。填了會顯示成「王佳興的台股組合」。</p>
+      </div>
+      <p class="lede">記下上市與上櫃的持股和每股成本。漲跌用紅漲綠跌。清單和美股分開。若連結 Google 雲端硬碟，台股會另外存一份；這一頁沒有密碼，雲端那份沒有加密。</p>
     </div>
   </header>
 
@@ -60,6 +65,17 @@
       <button type="button" class="btn" id="import-btn">匯入 CSV</button>
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
+
+    <section class="panel drive-panel" id="drive-panel" aria-labelledby="drive-heading">
+      <h2 id="drive-heading">Google 雲端硬碟</h2>
+      <p class="hint">連結你自己的 Google 帳號後，台股持股和持有人會同步到雲端硬碟裡只有這個網站能用的隱藏資料夾。台股這一頁沒有密碼，所以上傳的清單沒有加密。</p>
+      <p id="drive-status" class="hint" role="status"></p>
+      <p id="drive-notice" class="drive-notice" hidden></p>
+      <div class="drive-actions">
+        <button type="button" class="btn" id="drive-connect">連結 Google 雲端硬碟</button>
+        <button type="button" class="btn" id="drive-disconnect" hidden>中斷連結</button>
+      </div>
+    </section>
 
     <section class="panel csv-panel" aria-labelledby="csv-heading">
       <h2 id="csv-heading">持股 CSV</h2>
@@ -178,7 +194,7 @@
   <footer class="site-footer">
     <div class="wrap">
       <p>上市收盤價與加權指數來自臺灣證券交易所公開資料；上櫃日成交來自 FinMind 免費方案（不帶金鑰）。都是盤後資料，可能晚於收盤，只適合學習，不構成投資建議。</p>
-      <p>台股清單存在這台瀏覽器的 localStorage（鍵名以 stock-tracker.tw. 開頭），和美股清單分開，不會上傳。</p>
+      <p>台股清單和持有人存在這台瀏覽器（鍵名以 stock-tracker.tw. 開頭），和美股分開。連結 Google 雲端硬碟時會另外上傳一份；這一頁沒有密碼，所以雲端那份沒有加密。</p>
     </div>
   </footer>
 
@@ -299,6 +315,8 @@
   <script src="../chart-view.js"></script>
   <script src="holdings.js"></script>
   <script src="prices.js"></script>
+  <script src="../config.js"></script>
+  <script src="../drive-sync.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
