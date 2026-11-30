@@ -6,6 +6,7 @@
  *
  * 存在瀏覽器裡的東西：
  *   stock-tracker.vault       加密後的持股、交易、設定（含 API 金鑰）
+ *   stock-tracker.drive.us    雲端同步進度（沒有密碼、沒有持股；權杖不放這裡）
  *   stock-tracker.quotes      上次查到的股價（沒加密；解鎖前不會畫出來）
  *   stock-tracker.history     今天查過的走勢，同一天不重查（沒加密）
  *   stock-tracker.sort        上次用哪個欄位排序（沒加密）
@@ -49,6 +50,8 @@
     cryptoKey: null,
     vaultSalt: null,
     vaultIterations: 0,
+    savedUpdatedAt: '',
+    holder: '',
     gateMode: 'setup',
     gateBusy: false,
   };
@@ -61,6 +64,13 @@
   // 清除資料時加一，進行中的加密就不准再把舊資料寫回去。
   var vaultEpoch = 0;
   var vaultQueue = Promise.resolve();
+  // 只留在這一次瀏覽的記憶體，用來解開別台瀏覽器密封的雲端副本。不寫進 localStorage。
+  var sessionPassword = '';
+  var driveSession = null;
+  var suppressDriveNotify = false;
+  var remoteVaultCache = null;
+  var holderTimer = null;
+  var savedHolder = '';
 
   function byId(id) {
     var node = document.getElementById(id);
@@ -196,15 +206,182 @@
   }
 
   function capturePayload() {
+    state.savedUpdatedAt = new Date().toISOString();
     return JSON.parse(JSON.stringify({
       holdings: state.holdings,
       settings: state.settings,
       transactions: state.transactions == null ? [] : state.transactions,
+      holder: typeof DriveSync !== 'undefined' ? DriveSync.cleanHolder(state.holder) : '',
+      updatedAt: state.savedUpdatedAt,
     }));
   }
 
   function eraseLegacySecrets() {
     Vault.sensitiveStorageKeys().forEach(storageRemove);
+  }
+
+  function storeEnvelope(envelope) {
+    var text = JSON.stringify(envelope);
+    var saved = storageSet(VAULT_KEY, text);
+    if (!saved) return null;
+    eraseLegacySecrets();
+    if (!suppressDriveNotify && driveSession) driveSession.onLocalChanged();
+    return text;
+  }
+
+  function portfolioSnapshot() {
+    return {
+      holdings: state.holdings,
+      transactions: state.transactions,
+      settings: state.settings,
+    };
+  }
+
+  function usSnapshot() {
+    return {
+      present: !!storageGet(VAULT_KEY),
+      empty: typeof DriveSync !== 'undefined' && DriveSync.portfolioEmpty(portfolioSnapshot()),
+      updatedAt: state.savedUpdatedAt || '',
+    };
+  }
+
+  function openRemoteVault(text) {
+    if (!sessionPassword) return Promise.resolve({ ok: false, error: 'no-password' });
+    if (!Vault.parseEnvelope(text)) return Promise.resolve({ ok: false, error: 'corrupt' });
+    return Vault.open(sessionPassword, text).then(function (opened) {
+      return { ok: true, opened: opened, payload: opened.payload };
+    }, function () {
+      return { ok: false, error: 'wrong-password' };
+    });
+  }
+
+  function inspectRemoteVault(text) {
+    return openRemoteVault(text).then(function (opened) {
+      remoteVaultCache = { text: text, opened: opened };
+      if (!opened.ok) return opened;
+      return {
+        ok: true,
+        empty: DriveSync.portfolioEmpty(opened.payload),
+        updatedAt: typeof opened.payload.updatedAt === 'string' ? opened.payload.updatedAt : '',
+      };
+    });
+  }
+
+  function showUnlockedPayload(opened) {
+    state.cryptoKey = opened.key;
+    state.vaultSalt = opened.salt;
+    state.vaultIterations = opened.iterations;
+    var payload = opened.payload || {};
+    state.transactions = payload.transactions == null ? [] : payload.transactions;
+    state.holdings = holdingsFromData(payload.holdings);
+    state.settings = settingsFromData(payload.settings);
+    state.holder = typeof payload.holder === 'string' ? DriveSync.cleanHolder(payload.holder) : '';
+    savedHolder = state.holder;
+    state.savedUpdatedAt = typeof payload.updatedAt === 'string' ? payload.updatedAt : '';
+    if (state.selectedId && !findHolding(state.selectedId)) {
+      state.selectedId = null;
+      state.chartPoints = null;
+      byId('chart-panel').hidden = true;
+    }
+    applyTheme();
+    render();
+    renderHolder({ force: true });
+    syncCsvEditor(true);
+  }
+
+  function applyRemoteVault(text) {
+    if (!state.cryptoKey || !sessionPassword) return Promise.resolve({ ok: false, error: 'locked' });
+    var cached = remoteVaultCache && remoteVaultCache.text === text ? remoteVaultCache.opened : null;
+    var pending = cached ? Promise.resolve(cached) : openRemoteVault(text);
+    return pending.then(function (opened) {
+      if (!state.cryptoKey || !sessionPassword) return { ok: false, error: 'locked' };
+      if (!opened || !opened.ok) return opened || { ok: false };
+      if (!storageSet(VAULT_KEY, text)) return { ok: false, error: 'storage' };
+      eraseLegacySecrets();
+      showUnlockedPayload(opened.opened);
+      if (state.holdings.length > 0 && state.settings.apiKey) refreshPrices();
+      return { ok: true };
+    });
+  }
+
+  function prepareCloudBody() {
+    var existing = storageGet(VAULT_KEY);
+    if (state.savedUpdatedAt && existing) return Promise.resolve(existing);
+    if (!state.cryptoKey || !state.vaultSalt) return Promise.resolve(existing);
+    var snapshot;
+    try {
+      snapshot = capturePayload();
+    } catch (error) {
+      return Promise.resolve(existing);
+    }
+    suppressDriveNotify = true;
+    return Vault.seal(state.cryptoKey, state.vaultSalt, state.vaultIterations, snapshot).then(function (envelope) {
+      var text = storeEnvelope(envelope);
+      suppressDriveNotify = false;
+      return text || existing;
+    }, function () {
+      suppressDriveNotify = false;
+      return existing;
+    });
+  }
+
+  function renderHolder(options) {
+    var named = state.cryptoKey ? state.holder : '';
+    var title = DriveSync.portfolioTitle('us', named);
+    byId('page-title').textContent = title;
+    document.title = title;
+    var row = byId('holder-row');
+    var input = byId('holder-name');
+    row.hidden = !state.cryptoKey;
+    if (!state.cryptoKey) {
+      input.value = '';
+      return;
+    }
+    if ((options && options.force) || document.activeElement !== input) {
+      input.value = state.holder || '';
+    }
+  }
+
+  function saveHolderIfChanged() {
+    var next = DriveSync.cleanHolder(state.holder);
+    if (!state.cryptoKey || next === savedHolder) return;
+    savedHolder = next;
+    persistSecret();
+  }
+
+  function flushHolderSave() {
+    if (!holderTimer) return;
+    clearTimeout(holderTimer);
+    holderTimer = null;
+    saveHolderIfChanged();
+  }
+
+  function scheduleHolderSave() {
+    if (holderTimer) clearTimeout(holderTimer);
+    holderTimer = setTimeout(function () {
+      holderTimer = null;
+      saveHolderIfChanged();
+    }, 400);
+  }
+
+  function mountDrive() {
+    if (typeof DriveSync === 'undefined') return;
+    var clientId = typeof GOOGLE_CLIENT_ID === 'string' ? GOOGLE_CLIENT_ID : '';
+    driveSession = DriveSync.mount({
+      market: 'us',
+      clientId: clientId,
+      storage: { get: storageGet, set: storageSet, remove: storageRemove },
+      storageKey: 'stock-tracker.drive.us',
+      canSync: function () { return !!state.cryptoKey && !!sessionPassword; },
+      readLocal: function () { return storageGet(VAULT_KEY) || ''; },
+      localSnapshot: usSnapshot,
+      inspectRemote: inspectRemoteVault,
+      applyRemote: applyRemoteVault,
+      prepareUpload: prepareCloudBody,
+      onMirror: function (message) {
+        if (state.cryptoKey) setStatus(message);
+      },
+    });
   }
 
   // 持股和設定改成寫進同一份密文。呼叫端仍用原來的兩個名字。
@@ -214,10 +391,12 @@
     var key = state.cryptoKey;
     var salt = state.vaultSalt;
     var iterations = state.vaultIterations;
+    var previousUpdatedAt = state.savedUpdatedAt;
     var snapshot;
     try {
       snapshot = capturePayload();
     } catch (error) {
+      state.savedUpdatedAt = previousUpdatedAt;
       setStatus('這次的修改沒有存下來。');
       return;
     }
@@ -230,15 +409,17 @@
       if (!useKey || !useSalt) return null;
       return Vault.seal(useKey, useSalt, useIterations, snapshot).then(function (envelope) {
         if (epoch !== vaultEpoch) return null;
-        var saved = storageSet(VAULT_KEY, JSON.stringify(envelope));
+        var saved = storeEnvelope(envelope);
         if (!saved) {
+          state.savedUpdatedAt = previousUpdatedAt;
           setStatus('瀏覽器沒有把資料加密存下來（可能是無痕模式）。重新整理後這次的修改會消失。');
-          return null;
         }
-        eraseLegacySecrets();
         return null;
       }).catch(function () {
-        if (epoch === vaultEpoch) setStatus('加密保存時發生問題，這次的修改可能沒有存下來。');
+        if (epoch === vaultEpoch) {
+          state.savedUpdatedAt = previousUpdatedAt;
+          setStatus('加密保存時發生問題，這次的修改可能沒有存下來。');
+        }
       });
     });
   }
@@ -1376,7 +1557,7 @@
         button.dataset.armed = '1';
         button.textContent = '再按一次就會永久清除';
         byId('settings-wipe-hint').hidden = false;
-        byId('settings-wipe-hint').textContent = '再按一次就會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。';
+        byId('settings-wipe-hint').textContent = '再按一次就會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。雲端硬碟裡的副本不會在這裡刪掉。';
         return;
       }
       wipeStorage();
@@ -1394,12 +1575,26 @@
       if (button.dataset.armed !== '1') {
         button.dataset.armed = '1';
         button.textContent = '再按一次就會永久清除';
-        byId('gate-wipe-text').textContent = '再按一次就會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。';
+        byId('gate-wipe-text').textContent = '再按一次就會刪掉這台瀏覽器裡的持股、交易、設定和金鑰，無法復原。雲端硬碟裡的副本不會在這裡刪掉。';
         return;
       }
       wipeStorage();
     });
     byId('lock-btn').addEventListener('click', lockApp);
+    byId('holder-name').addEventListener('input', function () {
+      state.holder = byId('holder-name').value;
+      renderHolder();
+      scheduleHolderSave();
+    });
+    byId('holder-name').addEventListener('change', function () {
+      if (holderTimer) {
+        clearTimeout(holderTimer);
+        holderTimer = null;
+      }
+      state.holder = DriveSync.cleanHolder(byId('holder-name').value);
+      renderHolder({ force: true });
+      saveHolderIfChanged();
+    });
   }
 
   // TradingView 的嵌入圖不走 Twelve Data，所以不會扣 API 次數。
@@ -1571,6 +1766,9 @@
     state.transactions = payload.transactions == null ? [] : payload.transactions;
     state.holdings = holdingsFromData(payload.holdings);
     state.settings = settingsFromData(payload.settings);
+    state.holder = typeof payload.holder === 'string' ? DriveSync.cleanHolder(payload.holder) : '';
+    savedHolder = state.holder;
+    state.savedUpdatedAt = typeof payload.updatedAt === 'string' ? payload.updatedAt : '';
     state.quotes = loadQuotes();
     state.historyStore = loadHistoryStore();
     state.sort = loadSort();
@@ -1584,11 +1782,13 @@
     applyTheme();
     setCsvOpen(loadCsvOpen());
     render();
+    renderHolder({ force: true });
     setIndex(state.indexSymbol);
     if (state.holdings.length > 0 && state.settings.apiKey) refreshPrices();
     else if (state.holdings.length > 0 && Object.keys(state.quotes).length > 0) {
       setStatus('目前顯示上次存下的股價。');
     }
+    if (driveSession) driveSession.syncIfLinked();
   }
 
   function submitGate(event) {
@@ -1614,27 +1814,34 @@
         error.textContent = legacy.error;
         return;
       }
+      legacy.payload.updatedAt = new Date().toISOString();
+      state.savedUpdatedAt = legacy.payload.updatedAt;
+      sessionPassword = password;
       state.gateBusy = true;
       byId('gate-submit').disabled = true;
       byId('gate-password').value = '';
       byId('gate-password-2').value = '';
       status.textContent = '正在加密並保存，請稍候…';
       Vault.create(password, legacy.payload).then(function (created) {
-        var saved = storageSet(VAULT_KEY, JSON.stringify(created.envelope));
+        var saved = storeEnvelope(created.envelope);
         if (!saved) {
+          sessionPassword = '';
           status.textContent = '';
           error.textContent = '瀏覽器沒有把加密資料存下來（可能是無痕模式）。原本的資料還在。';
           return;
         }
-        eraseLegacySecrets();
         status.textContent = '';
         enterApp(created);
       }).catch(function (errorObject) {
+        sessionPassword = '';
         status.textContent = '';
         error.textContent = gateErrorText(errorObject);
       }).then(function () {
         state.gateBusy = false;
-        if (!state.cryptoKey) byId('gate-submit').disabled = false;
+        if (!state.cryptoKey) {
+          sessionPassword = '';
+          byId('gate-submit').disabled = false;
+        }
       });
       return;
     }
@@ -1645,6 +1852,7 @@
       showGate('corrupt');
       return;
     }
+    sessionPassword = password;
     state.gateBusy = true;
     byId('gate-submit').disabled = true;
     byId('gate-password').value = '';
@@ -1653,6 +1861,7 @@
       status.textContent = '';
       enterApp(opened);
     }).catch(function (errorObject) {
+      sessionPassword = '';
       status.textContent = '';
       error.textContent = errorObject && errorObject.code === 'wrong-password'
         ? '密碼不正確，請再試一次。'
@@ -1695,6 +1904,7 @@
     byId('csv-text').value = '';
     byId('csv-editor-note').textContent = '';
     byId('csv-copy').textContent = '複製';
+    byId('holder-name').value = '';
     state.csvBaseline = null;
     state.importText = '';
     byId('import-preview').replaceChildren();
@@ -1707,6 +1917,10 @@
 
   function lockApp() {
     if (!state.cryptoKey && byId('app').hidden) return;
+    flushHolderSave();
+    if (driveSession) driveSession.cancelPending();
+    sessionPassword = '';
+    remoteVaultCache = null;
     var session = ++viewSession;
     state.loadingPrices = false;
     // 先把畫面藏起來，再清記憶體，避免鎖上的瞬間閃過持股。
@@ -1718,6 +1932,8 @@
     state.vaultIterations = 0;
     state.holdings = [];
     state.transactions = [];
+    state.holder = '';
+    savedHolder = '';
     state.settings = defaultSettings();
     state.quotes = {};
     state.historyStore = {};
@@ -1725,6 +1941,7 @@
     state.chartPoints = null;
     applyTheme();
     clearSensitiveDom();
+    renderHolder();
     showGate('unlock');
     state.gateBusy = true;
     byId('gate-submit').disabled = true;
@@ -1759,15 +1976,18 @@
       error.textContent = '請先解鎖，才能更換密碼。';
       return;
     }
+    if (driveSession) driveSession.cancelPending();
     byId('new-password').value = '';
     byId('new-password-2').value = '';
     byId('password-weak').hidden = true;
     var epoch = vaultEpoch;
     var session = viewSession;
+    var previousUpdatedAt = state.savedUpdatedAt;
     var snapshot;
     try {
       snapshot = capturePayload();
     } catch (errorObject) {
+      state.savedUpdatedAt = previousUpdatedAt;
       error.textContent = '更換密碼時發生問題，舊密碼仍然有效。';
       return;
     }
@@ -1778,20 +1998,22 @@
       if (epoch !== vaultEpoch || session !== viewSession) return null;
       return Vault.create(first, snapshot).then(function (created) {
         if (epoch !== vaultEpoch || session !== viewSession) return null;
-        var saved = storageSet(VAULT_KEY, JSON.stringify(created.envelope));
+        var saved = storeEnvelope(created.envelope);
         if (!saved) {
+          state.savedUpdatedAt = previousUpdatedAt;
           error.textContent = '瀏覽器沒有把新密碼存下來（可能是無痕模式）。舊密碼仍然有效。';
           status.textContent = '';
           return null;
         }
+        sessionPassword = first;
         state.cryptoKey = created.key;
         state.vaultSalt = created.salt;
         state.vaultIterations = created.iterations;
-        eraseLegacySecrets();
         status.textContent = '已換成新密碼。請自己記住，忘記後無法救回。';
         return null;
       }).catch(function (errorObject) {
         if (epoch !== vaultEpoch || session !== viewSession) return null;
+        state.savedUpdatedAt = previousUpdatedAt;
         error.textContent = errorObject && errorObject.code === 'empty-password'
           ? '請輸入新密碼。'
           : '更換密碼時發生問題，舊密碼仍然有效。';
@@ -1806,6 +2028,13 @@
   function wipeStorage() {
     viewSession += 1;
     vaultEpoch += 1;
+    if (holderTimer) {
+      clearTimeout(holderTimer);
+      holderTimer = null;
+    }
+    sessionPassword = '';
+    remoteVaultCache = null;
+    if (driveSession) driveSession.onLocalWiped();
     state.loadingPrices = false;
     chartToken += 1;
     byId('app').hidden = true;
@@ -1826,6 +2055,8 @@
     state.vaultIterations = 0;
     state.holdings = [];
     state.transactions = [];
+    state.holder = '';
+    savedHolder = '';
     state.settings = defaultSettings();
     state.quotes = {};
     state.historyStore = {};
@@ -1836,10 +2067,12 @@
     closeDialogs();
     applyTheme();
     clearSensitiveDom();
+    renderHolder();
     showGate('setup');
   }
 
   function init() {
+    mountDrive();
     bindEvents();
     if (typeof Vault === 'undefined' || !Vault.supported()) {
       showGate('unsupported');

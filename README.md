@@ -2,7 +2,7 @@
 
 這是一個給初學者練習的靜態網頁。你可以記下美股持股、股數和成本，查看目前市值與損益，也可以點一檔股票看歷史價格。
 
-資料只存在你這台瀏覽器裡（`localStorage`），而且要用你自己設定的密碼加密後才保存。沒有帳號，也不會上傳到這個網站。
+美股的持股、交易、設定和持有人會用你自己的密碼加密後，存在這台瀏覽器的 `localStorage`。這個網站沒有帳號，也不會把資料上傳到 GitHub。你可以另外連結自己的 Google 雲端硬碟，同步的仍是同一份密文。做法見「用 Google 雲端硬碟同步」。
 
 同一個網站另有台股頁面。網址是這個網站後面加上 `tw/`，例如 <https://shawshank1029.github.io/stock-tracker/tw/>。頁首最上面有一組大的「🇺🇸 美股 / 🇹🇼 台股」切換，目前這一頁會填上底色。兩邊的清單分開存，用法寫在最下面的「台股投資組合」。
 
@@ -36,7 +36,7 @@
 ### 編輯與刪除
 
 - 「編輯」讓你直接改股數和每股成本，不會用加碼公式重算。代號不能在這裡改。
-- 「刪除」會先問一次。刪掉的資料沒有雲端備份。
+- 「刪除」會先問一次。若已連結 Google 雲端硬碟，刪除也會稍後同步上去。
 
 ### 下載範本與匯入 CSV
 
@@ -122,9 +122,9 @@
 
 ### 資料存在哪裡
 
-只存在這台電腦、這個瀏覽器的 `localStorage`。換瀏覽器、換電腦，或清除網站資料，清單和金鑰都會消失。無痕模式可能無法保存。
+持股、交易、設定和持有人會先加密再存在這台瀏覽器的 `localStorage`。沒有連結雲端硬碟時，換瀏覽器、換電腦，或清除網站資料，清單和金鑰都會消失。無痕模式可能無法保存。
 
-持股、交易紀錄和設定（含 API 金鑰）會先加密再存。上次查到的股價和走勢沒有加密，但解鎖之前畫面不會把它們顯示出來。細節在下面的「密碼」。
+上次查到的股價和走勢沒有加密，但解鎖之前畫面不會把它們顯示出來。持有人在加密資料裡，鎖定後標題會回到「美股投資組合」，輸入框也會清空。細節在下面的「密碼」和「用 Google 雲端硬碟同步」。
 
 ## 如何申請免費 API 金鑰
 
@@ -180,10 +180,13 @@ python3 -m http.server
 | `portfolio.js` | 股數、平均成本、損益、CSV 讀寫、排序、成交量格式、圓餅圖「其他」、分批進度。不碰畫面，也不上網。 |
 | `prices.js` | 向 Twelve Data 查最新股價和每日 OHLC。每分鐘最多約 8 次，報價和走勢共用這 8 次。 |
 | `chart-view.js` | 用 Lightweight Charts 畫折線、K 線和成交量，用 Chart.js 畫市值圓餅圖。 |
-| `vault.js` | 用密碼把持股、交易和設定加密。只存鹽、IV 和密文，不存密碼。 |
-| `app.js` | 把按鈕接到計算和查價。解鎖之後才顯示清單和頁面上的持股 CSV，並把加密後的內容存進 `localStorage`。大盤指數只負責嵌入 TradingView。 |
+| `vault.js` | 用密碼把持股、交易、持有人和設定加密。只存鹽、IV 和密文，不存密碼。 |
+| `config.js` | 公開的 Google OAuth 用戶端 ID（`GOOGLE_CLIENT_ID`）。不是密鑰。 |
+| `drive-sync.js` | 把資料同步到使用者自己的 Google 雲端硬碟應用程式資料夾。美股只上傳密文。 |
+| `app.js` | 把按鈕接到計算和查價。解鎖之後才顯示清單、持有人和頁面上的持股 CSV，並把加密後的內容存進 `localStorage`。大盤指數只負責嵌入 TradingView。 |
 | `tests/portfolio.test.js` | 檢查加碼均價、減碼、CSV 讀寫、成交量、排序、圓餅圖和 22 檔怎麼分批。 |
 | `tests/vault.test.js` | 檢查加密、錯密碼、短密碼，以及舊的明文能不能收進加密資料。 |
+| `tests/drive-sync.test.js` | 檢查雲端同步：只有應用程式資料夾、美股密文、衝突時留較新的一份、持有人標題。 |
 | `tests/pages.test.js` | 檢查頁首的市場切換、持股 CSV 標題按鈕，以及台股頁使用 NT$。 |
 
 `index.html` 最下面的 `<script>` 順序不要對調：後面的檔案會用到前面建立的 `Portfolio`、`Prices`、`ChartView`、`Vault`。
@@ -196,6 +199,7 @@ python3 -m http.server
 node tests/portfolio.test.js
 node tests/vault.test.js
 node tests/tw-portfolio.test.js
+node tests/drive-sync.test.js
 node tests/pages.test.js
 ```
 
@@ -234,6 +238,67 @@ node tests/pages.test.js
 - `localStorage` 裡的 `stock-tracker.vault` 只有版本、演算法名稱、次數、鹽、IV 和密文。
 
 請用 https 開啟（GitHub Pages 或本機的 `http://localhost`）。直接雙擊檔案時，瀏覽器通常不提供加密功能，頁面會停在說明，不會改用明文顯示持股。
+
+## 持有人
+
+標題下面有一個「持有人」欄，可以填名字，例如王佳興。
+
+- 美股頁要先解鎖才看得到這個欄。填了之後，標題變成「王佳興的美股組合」。名字存在加密資料裡，鎖定後標題回到「美股投資組合」，欄位也清空。
+- 台股頁不用解鎖。填了之後，標題變成「王佳興的台股組合」。
+- 留白時標題維持「美股投資組合」或「台股投資組合」。
+- 最多 40 個字。手機上輸入框字級是 16px，避免一點進去畫面就被放大。
+
+## 用 Google 雲端硬碟同步
+
+這個網站沒有自己的伺服器。若你想在另一台電腦或手機上看到同一份持股，可以連結**你自己的** Google 雲端硬碟。資料放在雲端硬碟的「應用程式資料夾」（appDataFolder）：那是只有這個網站能讀寫的隱藏位置，打開雲端硬碟網頁也看不到，這個網站也讀不到你的其他檔案。
+
+用的權限只有 `https://www.googleapis.com/auth/drive.appdata`。沒有要求讀取整顆雲端硬碟，也沒有要求讀取信件。
+
+`config.js` 已經填好這個網站的用戶端 ID：
+
+```javascript
+var GOOGLE_CLIENT_ID = '922872283401-ia58rjpf0p9k7tn6l79l7lmmtn38an5p.apps.googleusercontent.com';
+```
+
+它屬於 Google Cloud 專案 `stock-tracker-516308`，是公開的 OAuth 用戶端 ID，會出現在網頁裡，可以留在這個倉庫。**沒有**把用戶端密鑰（client secret）放進來。請不要把密鑰、API 金鑰或密碼寫進檔案。
+
+### 目前是測試模式
+
+OAuth 同意畫面在**測試**模式。只有被加為**測試使用者**的 Google 帳號能登入。還沒加入的帳號，按「連結 Google 雲端硬碟」時 Google 會拒絕。
+
+要讓自己的 Gmail 可以登入：
+
+1. 打開 [Google Cloud Console](https://console.cloud.google.com/) ，選專案 **stock-tracker-516308**。
+2. 進入「API 和服務」→「OAuth 同意畫面」（或 Google Auth Platform 的「目標對象」）。
+3. 確認發布狀態是「測試中」。
+4. 在「測試使用者」加上你的 Gmail，儲存。
+
+應用程式維持測試即可，不必送 Google 審核。只有名單上的帳號能連結。
+
+已授權的 JavaScript 來源是 `https://shawshank1029.github.io`。請用 GitHub Pages 的網址連結，例如 <https://shawshank1029.github.io/stock-tracker/>。這個用戶端沒有授權 `http://localhost`，所以在自己電腦上開網頁時，Google 會拒絕登入。若要在本機試登入，得另外加上 `http://localhost:8000`。
+
+### 美股和台股分開存
+
+- 美股檔名是 `stock-tracker-us.json`。內容就是瀏覽器裡那份加密後的資料（PBKDF2 + AES-GCM），不是明文。持股、交易、持有人、Twelve Data 金鑰都在同一份密文裡。另一台瀏覽器要用**同一組密碼**才解得開。
+- 台股檔名是 `stock-tracker-tw.json`。台股頁沒有密碼，所以雲端上的台股清單和持有人**沒有加密**（檔案裡會標 `encrypted: false`）。請不要把不想讓這個 Google 帳號看得到的內容放在台股頁。
+
+解鎖美股，或打開台股頁之後，若這台瀏覽器已經連結過，會先看雲端有沒有較新的版本。你改了持股、交易、設定或持有人，大約一秒後會自動上傳。若這台裝置和雲端在上次同步之後都有改過，**修改時間較新的那一份會留下**，另一邊會被蓋掉，畫面會用中文告訴你。
+
+這台裝置若還沒有持股，第一次連結不會用空白清單蓋掉雲端已有的資料。
+
+按「中斷連結」只讓這台裝置停止同步，不會刪掉雲端那一份。登入權杖只留在這一次瀏覽的記憶體，不寫進 `localStorage`。重新整理後，若瀏覽器沒辦法安靜地重新登入（手機 Safari 常常這樣），再按一次「連結 Google 雲端硬碟」。請在按鈕上直接點，不要等頁面自己彈出登入窗。
+
+`GOOGLE_CLIENT_ID` 若被改回空字串，按鈕不會連到 Google，畫面上會說明要先填用戶端 ID。
+
+### 若要自己重做一組用戶端 ID
+
+1. 打開 [Google Cloud Console](https://console.cloud.google.com/)。
+2. 建立或選一個專案。
+3. 「API 和服務」→「資料庫」，搜尋 **Google Drive API**，按啟用。
+4. OAuth 同意畫面選**外部**，應用程式維持**測試**，把自己的 Gmail 加為測試使用者。範圍加上 `https://www.googleapis.com/auth/drive.appdata`。
+5. 「憑證」→「建立憑證」→「OAuth 用戶端 ID」。應用程式類型選**網頁應用程式**。已授權的 JavaScript 來源填 `https://shawshank1029.github.io`（不要加上 `/stock-tracker/`）。
+6. 這個流程不使用用戶端密鑰。若畫面上出現 client secret，不要複製到專案裡。
+7. 把用戶端 ID 貼進 `config.js` 的 `GOOGLE_CLIENT_ID`。
 
 ## 台股投資組合
 
@@ -283,7 +348,7 @@ node tests/pages.test.js
 
 ### 資料存在哪裡
 
-鍵名都是 `stock-tracker.tw.` 開頭（例如 `stock-tracker.tw.holdings`）。清除這個網站的資料、換瀏覽器或換電腦，台股清單會消失。美股那一頁的鍵名沒有 `.tw.`，兩邊互不覆蓋。
+鍵名都是 `stock-tracker.tw.` 開頭（例如 `stock-tracker.tw.holdings`、`stock-tracker.tw.holder`）。沒有連結雲端硬碟時，清除這個網站的資料、換瀏覽器或換電腦，台股清單會消失。美股那一頁的鍵名沒有 `.tw.`，兩邊互不覆蓋。台股若連結雲端硬碟，上傳的是沒有加密的清單和持有人，見上面的「用 Google 雲端硬碟同步」。
 
 ### 檔案
 
