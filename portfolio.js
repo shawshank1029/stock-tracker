@@ -1,7 +1,7 @@
 /*
  * portfolio.js
  * 這一檔只處理「數字和清單」，不碰畫面、也不上網。
- * 加碼後的均價、減碼能不能賣、CSV 怎麼讀，都在這裡。
+ * 加碼後的均價、減碼能不能賣、CSV 怎麼讀、怎麼寫回文字，都在這裡。
  * 同一個檔案可以給網頁用（window.Portfolio），也可以給 node 測試用。
  */
 (function (root, factory) {
@@ -193,6 +193,37 @@
   // Excel 在繁體中文環境要看到正確中文，CSV 需要 UTF-8 BOM，換行用 CRLF。
   function csvTemplate() {
     return '\uFEFF代號,股數,成本\r\n';
+  }
+
+  // 頁面上的文字框用一般換行、不加 BOM，方便在手機上閱讀和貼上。
+  // 欄位與範本相同：代號、股數、成本。成本是每股平均成本。
+  function formatCsvNumber(value, digits) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    var text = n.toFixed(digits);
+    if (text.indexOf('.') >= 0) text = text.replace(/0+$/, '').replace(/\.$/, '');
+    if (text === '-0') return '0';
+    return text;
+  }
+
+  function csvEscape(value) {
+    var text = value == null ? '' : String(value);
+    if (/[",\r\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+    return text;
+  }
+
+  function holdingsToCsv(holdings) {
+    var lines = ['代號,股數,成本'];
+    var list = holdings || [];
+    list.forEach(function (holding) {
+      if (!holding) return;
+      lines.push([
+        csvEscape(holding.ticker),
+        csvEscape(formatCsvNumber(holding.shares, 6)),
+        csvEscape(formatCsvNumber(holding.avgCost, 4)),
+      ].join(','));
+    });
+    return lines.join('\n') + '\n';
   }
 
   // 讀檔時先試 UTF-8。若標題不是中文，再試 Big5，
@@ -390,7 +421,7 @@
 
     var records = parseCsvRecords(normalizeDelimiters(text == null ? '' : String(text)));
     if (records.length === 0) {
-      return { error: '檔案是空的。請用「下載空白範本」填寫後再匯入。', rows: [] };
+      return { error: '內容是空的。請填入持股，或用「下載空白範本」填好再匯入。', rows: [] };
     }
 
     var body = records;
@@ -576,6 +607,7 @@
 
   return {
     csvTemplate: csvTemplate,
+    holdingsToCsv: holdingsToCsv,
     decodeCsvBuffer: decodeCsvBuffer,
     prepareImport: prepareImport,
     importHoldings: importHoldings,

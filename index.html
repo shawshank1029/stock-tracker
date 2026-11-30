@@ -85,6 +85,20 @@
       <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
     </div>
 
+    <!-- 手機上直接看、改、貼上持股 CSV，套用時仍走原本的匯入預覽 -->
+    <section class="panel csv-panel" aria-labelledby="csv-heading">
+      <h2 id="csv-heading">持股 CSV</h2>
+      <p class="hint">這裡就是目前的持股（代號,股數,成本，成本是每股）。可以直接修改、複製或貼上。按「套用」會先預覽，可選單位成本或總成本、合併或取代，確認後才儲存。</p>
+      <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
+      <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
+      <p id="csv-editor-note" class="hint"></p>
+      <div class="csv-actions">
+        <button type="button" class="btn" id="csv-copy">複製</button>
+        <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
+        <button type="button" class="btn primary" id="csv-apply">套用</button>
+      </div>
+    </section>
+
     <section class="market-layout" aria-label="市值占比與大盤">
       <section class="panel pie-panel">
         <h2>市值占比</h2>
@@ -149,7 +163,7 @@
         <tbody id="holdings-body"></tbody>
       </table>
     </div>
-    <p id="empty-state" class="empty-state" hidden>還沒有持股。你可以按「新增持股」一檔一檔輸入，或先「下載空白範本」，用 Excel 填好再匯入。</p>
+    <p id="empty-state" class="empty-state" hidden>還沒有持股。你可以按「新增持股」一檔一檔輸入，或到上方「持股 CSV」貼上清單再按「套用」。也可以先「下載空白範本」，用 Excel 填好再匯入。</p>
 
     <section id="chart-panel" class="panel" hidden>
       <div class="chart-head">

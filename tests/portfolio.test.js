@@ -146,6 +146,50 @@ test('空白範本含 UTF-8 BOM 與三個中文欄位', function () {
   assert.strictEqual(parsed.rows.length, 0);
 });
 
+test('目前持股可寫成頁面上的 CSV，再用單位成本讀回來', function () {
+  var holdings = [
+    Portfolio.createHolding('aapl', 10, 150.5),
+    Portfolio.createHolding('BRK.B', 2.5, 420),
+    Portfolio.createHolding('MSFT', 1, 0),
+  ];
+  var odd = Portfolio.applyBuy(Portfolio.createHolding('NVDA', 1, 10), 2, 0);
+  holdings.push(odd);
+
+  var csv = Portfolio.holdingsToCsv(holdings);
+  assert.strictEqual(csv.indexOf('\uFEFF'), -1);
+  assert.strictEqual(csv.indexOf('代號,股數,成本\n'), 0);
+  assert.ok(csv.indexOf('AAPL,10,150.5\n') !== -1);
+  assert.ok(csv.indexOf('BRK.B,2.5,420\n') !== -1);
+  assert.ok(csv.indexOf('MSFT,1,0\n') !== -1);
+  assert.ok(csv.indexOf('NVDA,3,3.3333\n') !== -1);
+
+  var parsed = Portfolio.prepareImport(csv, 'unit');
+  assert.strictEqual(parsed.error, null);
+  assert.strictEqual(parsed.rows.length, 4);
+  parsed.rows.forEach(function (row, index) {
+    assert.strictEqual(row.errors.length, 0);
+    assert.strictEqual(row.ticker, holdings[index].ticker);
+    assert.strictEqual(row.shares, holdings[index].shares);
+    assert.strictEqual(row.avgCost, holdings[index].avgCost);
+  });
+
+  var replaced = Portfolio.importHoldings([], parsed.rows, 'replace');
+  assert.strictEqual(replaced[0].shares, 10);
+  assert.strictEqual(replaced[0].avgCost, 150.5);
+  assert.strictEqual(replaced[3].avgCost, 3.3333);
+
+  assert.strictEqual(Portfolio.holdingsToCsv([]), '代號,股數,成本\n');
+  assert.strictEqual(Portfolio.holdingsToCsv(null), '代號,股數,成本\n');
+});
+
+test('寫出 CSV 時，欄位裡的逗號會加上引號', function () {
+  var csv = Portfolio.holdingsToCsv([{ ticker: 'AA,PL', shares: 1, avgCost: 2 }]);
+  assert.ok(csv.indexOf('"AA,PL",1,2\n') !== -1);
+  var parsed = Portfolio.prepareImport(csv, 'unit');
+  assert.strictEqual(parsed.rows[0].ticker, 'AA,PL');
+  assert.ok(parsed.rows[0].errors.join('').indexOf('代號格式') !== -1);
+});
+
 test('單位成本與總成本兩種讀法', function () {
   var text = '代號,股數,成本\naapl, 10 , 150\nMSFT,2,800\n';
   var unit = Portfolio.prepareImport(text, 'unit');
