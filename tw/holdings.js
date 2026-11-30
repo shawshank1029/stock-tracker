@@ -12,6 +12,17 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  // zh-TW 的 Intl 會把 TWD 顯示成「$」，和美元分不開，所以金額一律自己加上 NT$。
+  function formatTwd(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    var amount = new Intl.NumberFormat('zh-TW', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Math.abs(n));
+    return (n < 0 ? '-' : '') + 'NT$' + amount;
+  }
+
   function roundMoney(value) {
     return Math.round(value * 10000) / 10000;
   }
@@ -360,6 +371,7 @@
     applyBuy: applyBuy,
     applySell: applySell,
     applyEdit: applyEdit,
+    formatTwd: formatTwd,
     csvTemplate: csvTemplate,
     holdingsToCsv: holdingsToCsv,
     prepareImport: prepareImport,

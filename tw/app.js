@@ -87,12 +87,7 @@
   }
 
   function formatMoney(value) {
-    // 這個環境的 zh-TW 會把新台幣縮成「$」，和美元分不開，所以自己加上 NT$。
-    var amount = new Intl.NumberFormat('zh-TW', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Math.abs(value));
-    return (value < 0 ? '-' : '') + 'NT$' + amount;
+    return TwHoldings.formatTwd(value);
   }
 
   function formatSignedMoney(value) {
@@ -418,7 +413,7 @@
       var day = document.createElement('div');
       var direction = Number.isFinite(quote.dayChange) ? quote.dayChange : quote.dayChangeRatio;
       day.className = 'sub ' + signClass(direction);
-      var changeText = Number.isFinite(quote.dayChange) ? formatPlain(quote.dayChange) : '';
+      var changeText = Number.isFinite(quote.dayChange) ? formatSignedMoney(quote.dayChange) : '';
       var pctText = Number.isFinite(quote.dayChangeRatio) ? formatPct(quote.dayChangeRatio) : '';
       day.textContent = [changeText, pctText ? '（' + pctText + '）' : ''].filter(Boolean).join('');
       wrap.appendChild(day);
@@ -718,10 +713,7 @@
       upColor: colors.up,
       downColor: colors.down,
       priceFormatter: function (price) {
-        return 'NT$' + Number(price).toLocaleString('zh-TW', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        });
+        return TwHoldings.formatTwd(price);
       },
       slot: 'price',
     });
@@ -1091,9 +1083,9 @@
     if (csvEditorIsDirty()) {
       text = '文字已修改，尚未儲存。按「套用」會先顯示預覽；按「還原成目前持股」可放棄修改。';
     } else if (state.holdings.length === 0) {
-      text = '目前沒有持股。請在標題下一列貼上資料，例如 2330,1000,580。成本是每股平均成本。';
+      text = '目前沒有持股。請在標題下一列貼上資料，例如 2330,1000,580。成本欄是每股平均成本，單位是新台幣（NT$）。';
     } else {
-      text = '這段文字與目前儲存的持股相同。成本是每股平均成本。';
+      text = '這段文字與目前儲存的持股相同。成本欄是每股平均成本，單位是新台幣（NT$）。';
     }
     if (note.textContent !== text) note.textContent = text;
   }
