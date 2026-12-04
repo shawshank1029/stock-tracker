@@ -1201,6 +1201,20 @@ body.nwb .market-layout {
   body.nwb .market-layout { grid-template-columns: 1fr 1.2fr; }
 }
 
+body.nwb td.ticker .ticker-name {
+  margin-left: 0.4em;
+  font-weight: 500;
+}
+
+@media (max-width: 600px) {
+  body.nwb td.ticker .ticker-name {
+    display: block;
+    margin: 2px 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+}
+
 body.nwb .index-widget { position: relative; }
 
 body.nwb .wheel-shield {
