@@ -48,6 +48,10 @@ test('網站標題是 Next Warren Buffett，文案是繁體中文頁面', functi
   assert.ok(html.indexOf('class="dialog-scroll"') !== -1);
   assert.ok(html.indexOf('https://twelvedata.com/') !== -1);
   assert.ok(html.indexOf('https://aistudio.google.com/apikey') !== -1);
+  assert.ok(html.indexOf('id="twelve-details"') !== -1);
+  assert.ok(html.indexOf('id="gemini-details"') !== -1);
+  assert.ok(html.indexOf('Gemini 金鑰（尚未設定）') !== -1);
+  assert.ok(site.indexOf('keySectionOpen') !== -1);
   assert.ok(html.indexOf('上傳對帳單截圖') !== -1);
   assert.ok(html.indexOf('id="shot-dialog"') !== -1);
   assert.ok(html.indexOf('accept="image/*"') !== -1);

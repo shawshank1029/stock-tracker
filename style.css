@@ -168,6 +168,20 @@ main { padding: 22px 0 48px; }
 
 .csv-toggle:hover { background: rgba(28, 59, 50, 0.05); }
 
+body.nwb .key-details > summary.csv-toggle {
+  list-style: none;
+  white-space: normal;
+}
+
+body.nwb .key-details > summary.csv-toggle::-webkit-details-marker { display: none; }
+
+body.nwb .key-details > summary.csv-toggle::marker { content: ''; }
+
+body.nwb .key-summary-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .csv-toggle-state {
   display: inline-flex;
   align-items: center;

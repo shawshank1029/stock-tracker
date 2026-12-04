@@ -94,7 +94,7 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.ok(shot.geminiEndpoint('test-key').indexOf('/models/gemini-2.5-flash:generateContent?key=test-key') !== -1);
     var read = shot.interpretGemini(payload('[{"symbol":"2330","shares":"1,000","avgCost":"910"}]'), 'tw');
     assert.deepStrictEqual(read.rows, [{ symbol: '2330', shares: 1000, avgCost: 910 }]);
-    assert.strictEqual(shot.interpretGemini({}, 'tw').error, shot.SHOT_ERRORS.api);
+    assert.strictEqual(shot.interpretGemini({}, 'tw').error, 'Gemini 沒有回傳內容。沒有辨識到內容。');
   });
 
   var calls = 0;
@@ -140,12 +140,70 @@ import('../lib/screenshot.js').then(async function (shot) {
     downscale: async function () { return { data: 'abc' }; },
     fetch: async function () { throw new Error('offline'); },
   });
+  var badCalls = 0;
   var badApi = await shot.recognizeScreenshot({ type: 'image/png' }, {
-    apiKey: 'k',
+    apiKey: 'secret-key-value',
     market: 'us',
     downscale: async function () { return { data: 'abc' }; },
-    fetch: async function () { return { ok: false, json: async function () { return { error: { message: 'bad' } }; } }; },
+    fetch: async function () {
+      badCalls += 1;
+      return {
+        ok: false,
+        status: 400,
+        json: async function () {
+          return { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid. Please pass a valid API key.' } };
+        },
+      };
+    },
   });
+  var denied = await shot.recognizeScreenshot({ type: 'image/png' }, {
+    apiKey: 'secret-key-value',
+    market: 'us',
+    downscale: async function () { return { data: 'abc' }; },
+    fetch: async function () {
+      return { ok: false, status: 403, json: async function () { return { error: { status: 'PERMISSION_DENIED', message: 'API has not been used' } }; } };
+    },
+  });
+  var leaked = [];
+  var originalWarn = console.warn;
+  console.warn = function () { leaked.push(Array.prototype.slice.call(arguments)); };
+  var messyKey = await shot.recognizeScreenshot({ type: 'image/png' }, {
+    apiKey: 'secret-key-value',
+    market: 'us',
+    downscale: async function () { return { data: 'abc' }; },
+    fetch: async function (url) {
+      return {
+        ok: false,
+        status: 400,
+        json: async function () {
+          return { error: { status: 'INVALID_ARGUMENT', message: 'bad ' + 'secret-key-value' + ' see ' + url } };
+        },
+      };
+    },
+  });
+  console.warn = originalWarn;
+  var models = [];
+  var fallback = await shot.recognizeScreenshot({ type: 'image/jpeg' }, {
+    apiKey: 'secret-key-value',
+    market: 'tw',
+    downscale: async function () { return { data: 'abc' }; },
+    fetch: async function (url) {
+      models.push(url);
+      if (url.indexOf('gemini-2.5-flash-lite') !== -1) {
+        return { ok: true, status: 200, json: async function () { return payload('[{"symbol":"2330","shares":"10","avgCost":"580"}]'); } };
+      }
+      var status = url.indexOf('gemini-2.0-flash') !== -1 ? 429 : 503;
+      var code = status === 429 ? 'RESOURCE_EXHAUSTED' : 'UNAVAILABLE';
+      return { ok: false, status: status, json: async function () { return { error: { status: code, message: 'busy' } }; } };
+    },
+  });
+  var blocked = shot.interpretGemini({
+    promptFeedback: { blockReason: 'SAFETY' },
+    candidates: [{ finishReason: 'SAFETY' }],
+  }, 'tw');
+  var truncated = shot.interpretGemini({
+    candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '' }] } }],
+  }, 'tw');
   var messy = await shot.recognizeScreenshot({ type: 'image/webp' }, {
     apiKey: 'k',
     market: 'us',
@@ -153,11 +211,34 @@ import('../lib/screenshot.js').then(async function (shot) {
     fetch: async function () { return { ok: true, json: async function () { return payload('hello'); } }; },
   });
   var notImage = await shot.recognizeScreenshot({ type: 'text/plain' }, { apiKey: 'k', market: 'us' });
-  test('網路、API 和看不懂的結果各有中文錯誤', function () {
+  test('網路、金鑰、權限和看不懂的結果各有中文錯誤', function () {
     assert.strictEqual(offline.error, shot.SHOT_ERRORS.network);
-    assert.strictEqual(badApi.error, shot.SHOT_ERRORS.api);
+    assert.strictEqual(badCalls, 1);
+    assert.ok(badApi.error.indexOf('HTTP 400') !== -1);
+    assert.ok(badApi.error.indexOf('INVALID_ARGUMENT') !== -1);
+    assert.ok(badApi.error.indexOf('金鑰不正確') !== -1);
+    assert.ok(denied.error.indexOf('HTTP 403') !== -1);
+    assert.ok(denied.error.indexOf('PERMISSION_DENIED') !== -1);
+    assert.ok(denied.error.indexOf('還沒開啟') !== -1);
+    assert.strictEqual(messyKey.error.indexOf('secret-key-value'), -1);
+    assert.strictEqual(messyKey.error.indexOf('http'), -1);
+    assert.strictEqual(JSON.stringify(leaked).indexOf('secret-key-value'), -1);
+    assert.strictEqual(JSON.stringify(leaked).indexOf('generativelanguage.googleapis.com'), -1);
     assert.strictEqual(messy.error, shot.SHOT_ERRORS.parse);
     assert.strictEqual(notImage.error, shot.SHOT_ERRORS.notImage);
+  });
+  test('404、429、503 會依序改試下一個模型，200 但沒有內容會寫原因', function () {
+    assert.strictEqual(models.length, 3);
+    assert.ok(models[0].indexOf('gemini-2.5-flash:generateContent') !== -1);
+    assert.ok(models[1].indexOf('gemini-2.0-flash:generateContent') !== -1);
+    assert.ok(models[2].indexOf('gemini-2.5-flash-lite:generateContent') !== -1);
+    assert.deepStrictEqual(fallback.rows, [{ symbol: '2330', shares: 10, avgCost: 580 }]);
+    assert.ok(blocked.error.indexOf('SAFETY') !== -1);
+    assert.ok(blocked.error.indexOf('安全篩選') !== -1);
+    assert.ok(truncated.error.indexOf('MAX_TOKENS') !== -1);
+    assert.strictEqual(shot.geminiFailureHint(429, 'RESOURCE_EXHAUSTED', ''), '免費額度用完了，請稍後再試。');
+    assert.strictEqual(shot.geminiFailureHint(503, 'UNAVAILABLE', ''), 'Gemini 暫時忙碌，請稍後再試。');
+    assert.strictEqual(shot.geminiFailureHint(404, 'NOT_FOUND', ''), '這個模型目前找不到。');
   });
 
   console.log('');

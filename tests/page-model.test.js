@@ -133,6 +133,13 @@ import('../lib/page-model.js').then(function (model) {
     assert.strictEqual(model.validPageId('..'), false);
   });
 
+  test('金鑰區塊有存的時候收合，還沒設定就展開', function () {
+    assert.strictEqual(model.keySectionOpen(true), false);
+    assert.strictEqual(model.keySectionOpen(false), true);
+    assert.strictEqual(model.keySectionLabel('Gemini 金鑰', true), 'Gemini 金鑰（已存）');
+    assert.strictEqual(model.keySectionLabel('Twelve Data 金鑰', false), 'Twelve Data 金鑰（尚未設定）');
+  });
+
   console.log('');
   console.log('通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
   if (failed > 0) process.exit(1);
