@@ -5,417 +5,148 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#1c3b32">
-  <title>美股投資組合</title>
+  <title>Next Warren Buffett</title>
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <meta name="description" content="在瀏覽器裡記錄美股持股、成本與損益。資料用密碼加密後只存在這台裝置。">
+  <meta name="description" content="Next Warren Buffett。看得到網址的人都能讀。每一頁有自己的編輯密碼。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261204-1">
 </head>
-<body class="theme-us">
+<body class="nwb">
   <header class="site-header">
-    <div class="wrap">
-      <nav class="market-switch" aria-label="市場">
-        <a href="./" aria-current="page">🇺🇸 美股</a>
-        <a href="tw/">🇹🇼 台股</a>
-      </nav>
-      <p class="eyebrow">學習用小工具</p>
-      <h1 id="page-title">美股投資組合</h1>
-      <div id="holder-row" class="holder-row" hidden>
-        <label for="holder-name">持有人</label>
-        <input id="holder-name" type="text" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="例如王佳興">
-        <p class="holder-hint">選填。填了會顯示成「王佳興的美股組合」，並跟持股一起加密。</p>
-      </div>
-      <p class="lede">記下持股和成本，看看現在賺多少、賠多少。資料用你設定的密碼加密後留在這台瀏覽器。連結 Google 雲端硬碟時，上傳的也是同一份密文。</p>
+    <div class="wrap sheet">
+      <p class="eyebrow">投資筆記</p>
+      <h1 class="brand-title"><a href="./">Next Warren Buffett</a></h1>
+      <p class="lede">看得到網址的人都能讀每一頁。要修改，必須有那一頁自己的編輯密碼。美股和台股請各開一頁。</p>
     </div>
   </header>
 
-  <main class="wrap">
+  <main class="wrap sheet">
     <noscript>
-      <p>這個工具需要 JavaScript。請用瀏覽器開啟，並允許 JavaScript。</p>
+      <p class="panel notice">這個網站需要 JavaScript。請用瀏覽器開啟，並允許 JavaScript。</p>
     </noscript>
 
-    <!-- 解鎖前只顯示這張卡片。持股和金鑰在 #app，預設先藏起來。 -->
-    <section id="gate" class="panel gate-card" aria-labelledby="gate-title">
-      <h2 id="gate-title">正在準備</h2>
-      <p id="gate-lead" class="hint">正在確認這台瀏覽器裡的資料。</p>
-      <form id="gate-form" hidden method="post" action="#gate">
-        <label for="gate-password" id="gate-password-label">密碼</label>
-        <input id="gate-password" name="gate-password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
-        <div id="gate-again">
-          <label for="gate-password-2">再輸入一次</label>
-          <input id="gate-password-2" name="gate-password-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
-        </div>
-        <p id="gate-weak" class="gentle" hidden></p>
-        <p id="gate-error" class="form-error trouble" role="alert"></p>
-        <p id="gate-status" class="hint" role="status"></p>
-        <div class="dialog-actions">
-          <button type="submit" class="btn primary" id="gate-submit">解鎖</button>
-        </div>
-      </form>
-      <div id="gate-wipe-box" class="warn-box" hidden>
-        <p id="gate-wipe-text"></p>
-        <button type="button" class="btn danger" id="gate-wipe">清除所有資料</button>
+    <p id="boot-status" class="status" role="status">正在連線…</p>
+
+    <section id="home-view" hidden>
+      <div class="home-actions">
+        <button type="button" class="btn primary" id="create-open">建立新頁面</button>
       </div>
+      <p id="list-status" class="status" role="status">正在讀取頁面…</p>
+      <p id="empty-pages" class="hint" hidden>還沒有頁面。按「建立新頁面」建立美股或台股。</p>
+      <ul id="page-list" class="page-list"></ul>
     </section>
 
-    <div id="app" hidden>
-    <!-- 上方四個合計數字，由 app.js 填入 -->
-    <section class="summary" aria-label="投資組合合計">
-      <article class="summary-card">
-        <h2>總市值</h2>
-        <p id="sum-market" class="figure">—</p>
-      </article>
-      <article class="summary-card">
-        <h2>總成本</h2>
-        <p id="sum-cost" class="figure">—</p>
-      </article>
-      <article class="summary-card">
-        <h2>總損益</h2>
-        <p id="sum-pl" class="figure">—</p>
-      </article>
-      <article class="summary-card">
-        <h2>總報酬率</h2>
-        <p id="sum-pct" class="figure">—</p>
-      </article>
-    </section>
-    <p id="sum-note" class="note"></p>
-    <p id="status" class="status" role="status"></p>
-
-    <div class="toolbar">
-      <button type="button" class="btn primary" id="add-open">新增持股</button>
-      <button type="button" class="btn" id="refresh-btn">更新股價</button>
-      <button type="button" class="btn" id="template-btn">下載空白範本</button>
-      <button type="button" class="btn" id="import-btn">匯入 CSV</button>
-      <button type="button" class="btn" id="settings-open">設定</button>
-      <button type="button" class="btn" id="lock-btn">鎖定</button>
-      <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
-    </div>
-
-    <section class="panel drive-panel" id="drive-panel" aria-labelledby="drive-heading">
-      <h2 id="drive-heading">Google 雲端硬碟</h2>
-      <p class="hint">連結你自己的 Google 帳號後，持股、交易、設定和持有人會同步到雲端硬碟裡只有這個網站能用的隱藏資料夾，看不到你的其他檔案。上傳的是已經用密碼加密的內容。另一台瀏覽器要用同一組密碼才能解開。</p>
-      <p id="drive-status" class="hint" role="status"></p>
-      <p id="drive-notice" class="drive-notice" hidden></p>
-      <div class="drive-actions">
-        <button type="button" class="btn" id="drive-connect">連結 Google 雲端硬碟</button>
-        <button type="button" class="btn" id="drive-disconnect" hidden>中斷連結</button>
-      </div>
-    </section>
-
-    <!-- 預設收合，避免在手機上不小心點到文字框。點標題才展開。 -->
-    <section class="panel csv-panel" id="csv-panel">
-      <h2>
-        <button type="button" class="csv-toggle" id="csv-toggle" aria-expanded="false" aria-controls="csv-body">
-          <span id="csv-heading">持股 CSV</span>
-          <span class="csv-toggle-state">
-            <span class="csv-toggle-word">展開</span>
-            <span class="csv-chevron" aria-hidden="true"></span>
-          </span>
-        </button>
-      </h2>
-      <div id="csv-body" class="csv-body" hidden>
-        <p class="hint">這裡就是目前的持股（代號,股數,成本，成本是每股）。可以直接修改、複製或貼上。按「套用」會先預覽，可選單位成本或總成本、合併或取代，確認後才儲存。</p>
-        <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
-        <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" wrap="soft" aria-describedby="csv-editor-note"></textarea>
-        <p id="csv-editor-note" class="hint"></p>
-        <div class="csv-actions">
-          <button type="button" class="btn" id="csv-copy">複製</button>
-          <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
-          <button type="button" class="btn primary" id="csv-apply">套用</button>
+    <section id="page-view" hidden>
+      <p class="back-link"><a href="./">所有頁面</a></p>
+      <p id="missing-page" class="panel notice" hidden>找不到這個頁面。</p>
+      <div id="page-body" hidden>
+        <p class="page-kicker"><span id="page-market" class="badge"></span></p>
+        <h2 id="opened-name"></h2>
+        <p id="access-banner" class="banner read">目前是唯讀。知道這一頁密碼的人可以按「編輯」。</p>
+        <div class="toolbar">
+          <button type="button" class="btn primary" id="edit-open">編輯</button>
+          <button type="button" class="btn" id="lock-btn" hidden>鎖定</button>
         </div>
-      </div>
-    </section>
+        <p id="page-status" class="status" role="status"></p>
 
-    <section class="market-layout" aria-label="市值占比與大盤">
-      <section class="panel pie-panel">
-        <h2>市值占比</h2>
-        <p id="pie-note" class="hint">有股價之後，這裡會顯示每一檔佔總市值的比例。</p>
-        <div class="pie-box">
-          <canvas id="pie-chart" aria-label="持股市值圓餅圖"></canvas>
-        </div>
-      </section>
-      <section class="panel index-panel">
-        <div class="chart-head">
-          <h2>大盤指數</h2>
-          <div class="index-tabs" role="tablist">
-            <button type="button" class="btn small is-active" data-index="FOREXCOM:DJI" role="tab" aria-selected="true">道瓊</button>
-            <button type="button" class="btn small" data-index="PEPPERSTONE:NAS100" role="tab" aria-selected="false">那斯達克</button>
-            <button type="button" class="btn small" data-index="FOREXCOM:SPXUSD" role="tab" aria-selected="false">標普 500</button>
-            <button type="button" class="btn small" data-index="CAPITALCOM:VIX" role="tab" aria-selected="false">VIX</button>
+        <section id="twelve-box" class="panel" hidden>
+          <h3>Twelve Data 金鑰</h3>
+          <p class="hint">美股股價之後會用這把金鑰。請到 <a href="https://twelvedata.com/" target="_blank" rel="noopener noreferrer">https://twelvedata.com/</a> 申請。金鑰只存在這台瀏覽器，不會寫進資料庫，也不會放進程式碼。</p>
+          <label for="twelve-key">API 金鑰</label>
+          <input id="twelve-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text">
+          <div class="toolbar">
+            <button type="button" class="btn primary" id="twelve-save">存在這台瀏覽器</button>
+            <button type="button" class="btn" id="twelve-clear">從這台瀏覽器移除</button>
           </div>
-        </div>
-        <div id="index-widget" class="index-widget"></div>
-        <p class="hint">大盤圖由 TradingView 提供，不使用 Twelve Data，也不扣你的 API 次數。交易所的指數代號（TVC:DJI、NASDAQ:IXIC、SP:SPX、CBOE:VIX）在免費嵌入圖裡會被鎖住，所以這裡改用看得到圖的 CFD：道瓊 FOREXCOM:DJI、那斯達克 100 PEPPERSTONE:NAS100（不是綜合指數）、標普 500 FOREXCOM:SPXUSD、VIX CAPITALCOM:VIX。</p>
-      </section>
-    </section>
+          <p id="twelve-state" class="hint" role="status"></p>
+        </section>
 
-    <div class="section-head">
-      <h2>持股<span id="holdings-count"></span></h2>
-    </div>
-    <p id="holdings-hint" class="hint">點欄位名稱可以排序（再點一次換方向）。點任一列可以看那一檔的歷史股價。</p>
-    <div id="sort-bar" class="sort-bar" hidden>
-      <label for="sort-key">排序</label>
-      <select id="sort-key">
-        <option value="">原本的順序</option>
-        <option value="ticker">代號</option>
-        <option value="shares">股數</option>
-        <option value="avgCost">每股成本</option>
-        <option value="price">現價</option>
-        <option value="volume">當日成交量</option>
-        <option value="market">市值</option>
-        <option value="cost">總成本</option>
-        <option value="pl">損益</option>
-        <option value="plPct">損益%</option>
-      </select>
-      <button type="button" class="btn small" id="sort-flip">由小到大</button>
-    </div>
-
-    <div class="table-wrap">
-      <table id="holdings-table" hidden>
-        <caption class="visually-hidden">持股明細</caption>
-        <thead>
-          <tr>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="ticker">代號<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="shares">股數<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none" title="每股平均成本"><button type="button" class="sort-btn" data-sort="avgCost">每股成本<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="price">現價<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="volume">當日成交量<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="market">市值<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="cost">總成本<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="pl">損益<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col" aria-sort="none"><button type="button" class="sort-btn" data-sort="plPct">損益%<span class="arrow" aria-hidden="true"></span></button></th>
-            <th scope="col">操作</th>
-          </tr>
-        </thead>
-        <tbody id="holdings-body"></tbody>
-      </table>
-    </div>
-    <p id="empty-state" class="empty-state" hidden>還沒有持股。你可以按「新增持股」一檔一檔輸入，或點上方「持股 CSV」展開後貼上清單再按「套用」。也可以先「下載空白範本」，用 Excel 填好再匯入。</p>
-
-    <section id="chart-panel" class="panel" hidden>
-      <div class="chart-head">
-        <div>
-          <h2 id="chart-title">歷史股價</h2>
-          <p id="chart-sub" class="hint"></p>
-        </div>
-        <div class="chart-controls">
-          <div class="style-buttons">
-            <button type="button" class="btn small is-active" data-style="line" aria-pressed="true">折線</button>
-            <button type="button" class="btn small" data-style="candle" aria-pressed="false">K線</button>
-          </div>
-          <div class="range-buttons">
-            <button type="button" class="btn small" data-range="1m" aria-pressed="false">1個月</button>
-            <button type="button" class="btn small" data-range="6m" aria-pressed="false">6個月</button>
-            <button type="button" class="btn small is-active" data-range="1y" aria-pressed="true">1年</button>
-          </div>
-        </div>
+        <section class="panel" aria-labelledby="holdings-heading">
+          <h3 id="holdings-heading">持股</h3>
+          <p id="cost-hint" class="hint">這一版先把持股記下來，還沒有股價和損益。</p>
+          <p id="holdings-empty" class="hint" hidden>還沒有持股。</p>
+          <ul id="holding-list" class="holding-list"></ul>
+          <form id="holding-form" hidden novalidate>
+            <div class="holding-fields">
+              <div>
+                <label for="holding-symbol">代號</label>
+                <input id="holding-symbol" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12">
+              </div>
+              <div>
+                <label for="holding-shares">股數</label>
+                <input id="holding-shares" type="number" inputmode="decimal" min="0" step="any">
+              </div>
+              <div>
+                <label for="holding-cost">每股成本</label>
+                <input id="holding-cost" type="number" inputmode="decimal" min="0" step="any">
+              </div>
+            </div>
+            <p id="holding-error" class="form-error trouble" role="alert"></p>
+            <div class="dialog-actions">
+              <button type="submit" class="btn primary" id="holding-submit">新增持股</button>
+            </div>
+          </form>
+        </section>
       </div>
-      <p id="chart-message" class="hint" role="status"></p>
-      <div id="price-chart" class="chart-box" role="img" aria-label="歷史股價走勢圖"></div>
     </section>
-    </div>
   </main>
 
-  <footer class="site-footer">
-    <div class="wrap">
-      <p>股價來自 Twelve Data，可能有延遲，只適合學習，不構成投資建議。</p>
-      <p>持股、交易、持有人與金鑰會先加密，再存在這台瀏覽器。連結 Google 雲端硬碟時，上傳的仍是這份密文。忘記密碼就無法救回。</p>
-    </div>
-  </footer>
-
-  <!-- 新增持股 -->
-  <dialog id="add-dialog">
-    <form id="add-form">
-      <h2>新增持股</h2>
-      <p class="hint">代號用美股代碼，例如 AAPL。成本是「每股」平均買進價格，單位是美元。</p>
-      <label for="add-ticker">代號</label>
-      <input id="add-ticker" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
-      <label for="add-shares">股數</label>
-      <input id="add-shares" type="text" inputmode="decimal" autocomplete="off">
-      <label for="add-cost">每股成本（美元）</label>
-      <input id="add-cost" type="text" inputmode="decimal" autocomplete="off">
-      <p id="add-error" class="form-error trouble" role="alert"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="add-cancel">取消</button>
-        <button type="submit" class="btn primary">加入</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 加碼：股數增加，並重算加權平均成本 -->
-  <dialog id="buy-dialog">
-    <form id="buy-form">
-      <h2 id="buy-title">加碼</h2>
-      <p id="buy-current"></p>
-      <p class="hint">新的每股成本 =（原股數 × 原成本 + 買進股數 × 買進價格）÷ 新的總股數。</p>
-      <label for="buy-shares">買進股數</label>
-      <input id="buy-shares" type="text" inputmode="decimal" autocomplete="off">
-      <label for="buy-price">買進價格（每股，美元）</label>
-      <input id="buy-price" type="text" inputmode="decimal" autocomplete="off">
-      <p id="buy-error" class="form-error trouble" role="alert"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="buy-cancel">取消</button>
-        <button type="submit" class="btn primary">確認加碼</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 減碼：股數減少，每股成本不變。賣到 0 會再確認一次才移除 -->
-  <dialog id="sell-dialog">
-    <form id="sell-form">
-      <h2 id="sell-title">減碼</h2>
-      <p id="sell-current"></p>
-      <p class="hint">賣出不會改變每股成本。不能賣超過目前持有的股數。</p>
-      <label for="sell-shares">賣出股數</label>
-      <input id="sell-shares" type="text" inputmode="decimal" autocomplete="off">
-      <p id="sell-error" class="form-error trouble" role="alert"></p>
-      <p id="sell-warn" class="trouble" hidden>賣出後這檔會變成 0 股，並從清單移除。</p>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="sell-cancel">取消</button>
-        <button type="submit" class="btn primary" id="sell-submit">確認減碼</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 直接改數字 -->
-  <dialog id="edit-dialog">
-    <form id="edit-form">
-      <h2 id="edit-title">編輯持股</h2>
-      <p class="hint">這裡直接改股數和每股成本，不會幫你用加碼公式重算。代號不能在這裡改，若要換代號請刪除後重加。</p>
-      <label for="edit-shares">股數</label>
-      <input id="edit-shares" type="text" inputmode="decimal" autocomplete="off">
-      <label for="edit-cost">每股成本（美元）</label>
-      <input id="edit-cost" type="text" inputmode="decimal" autocomplete="off">
-      <p id="edit-error" class="form-error trouble" role="alert"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="edit-cancel">取消</button>
-        <button type="submit" class="btn primary">儲存</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="confirm-dialog">
-    <form id="confirm-form">
-      <h2>刪除持股</h2>
-      <p id="confirm-message"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="confirm-no">取消</button>
-        <button type="submit" class="btn danger">刪除</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 匯入前先預覽。有問題的列不會寫進清單 -->
-  <dialog id="import-dialog">
-    <form id="import-form">
-      <h2>匯入 CSV</h2>
-      <fieldset>
-        <legend>成本欄的意思</legend>
-        <label><input type="radio" name="cost-mode" value="unit" checked> 單位成本（每股價格）</label>
-        <label><input type="radio" name="cost-mode" value="total"> 總成本（這筆一共花了多少）</label>
-      </fieldset>
-      <p id="cost-hint" class="hint"></p>
-      <fieldset>
-        <legend>和目前清單的關係</legend>
-        <label><input type="radio" name="import-mode" value="merge" checked> 合併到現有持股</label>
-        <label><input type="radio" name="import-mode" value="replace"> 取代現有持股</label>
-      </fieldset>
-      <p id="import-mode-hint" class="hint"></p>
-      <p id="import-warning" class="trouble" hidden></p>
-      <p id="import-summary" class="hint"></p>
-      <div class="preview-wrap">
-        <table class="preview-table">
-          <thead>
-            <tr>
-              <th>列</th>
-              <th>代號</th>
-              <th>股數</th>
-              <th>檔案成本</th>
-              <th>每股成本</th>
-              <th>檢查</th>
-            </tr>
-          </thead>
-          <tbody id="import-preview"></tbody>
-        </table>
-      </div>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="import-cancel">取消</button>
-        <button type="submit" class="btn primary" id="import-confirm">確認合併</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="settings-dialog">
-    <form id="settings-form" method="post" action="#settings-dialog">
-      <h2>設定</h2>
-      <label for="api-key">Twelve Data API 金鑰</label>
-      <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="貼上你的免費金鑰">
-      <label class="check-row" for="show-key">
-        <input id="show-key" type="checkbox">
-        顯示金鑰
-      </label>
-      <p class="hint">金鑰只存在這台瀏覽器，而且跟持股一起加密，用來向 Twelve Data 查股價。若連結雲端硬碟，金鑰在同一份密文裡一起同步，不會另外以明文上傳。還沒申請的話，可以先貼上 <strong>demo</strong>，它只能查 AAPL。申請步驟寫在 README。</p>
-      <p class="hint">免費方案大約每分鐘 8 檔、每天 800 次。金鑰不要貼到 GitHub。</p>
-      <div class="dialog-actions">
-        <button type="button" class="btn primary" id="save-key">儲存金鑰</button>
-      </div>
-      <fieldset>
-        <legend>漲跌顏色</legend>
-        <label><input type="radio" name="color-mode" value="us" checked> 綠漲紅跌（美股常見，預設）</label>
-        <label><input type="radio" name="color-mode" value="tw"> 紅漲綠跌（台灣常見）</label>
-      </fieldset>
-      <p class="hint">顏色會立刻套用並記住。錯誤訊息固定是褐色，不會跟著漲跌顏色對調。</p>
-      <fieldset>
-        <legend>更換密碼</legend>
-        <p class="hint">你已經解鎖，所以只要設定新密碼。換完會重新加密，舊密碼就不能再用。忘記新密碼一樣無法救回，這個網站沒有重設信件。</p>
-        <label for="new-password">新密碼</label>
-        <input id="new-password" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <label for="new-password-2">再輸入一次新密碼</label>
-        <input id="new-password-2" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <p id="password-weak" class="gentle" hidden></p>
-        <p id="password-error" class="form-error trouble" role="alert"></p>
-        <p id="password-status" class="hint" role="status"></p>
-        <div class="dialog-actions">
-          <button type="button" class="btn primary" id="change-password">更換密碼</button>
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <form id="create-form" novalidate>
+      <div class="dialog-scroll">
+      <h2 id="create-title">建立新頁面</h2>
+      <p class="hint">這一頁會出現在首頁，任何人都能讀。編輯密碼只給這一頁用。</p>
+      <fieldset class="market-field">
+        <legend>市場</legend>
+        <div class="market-choices">
+          <label class="market-choice" for="market-us">
+            <input id="market-us" type="radio" name="market" value="us">
+            <span>美股</span>
+          </label>
+          <label class="market-choice" for="market-tw">
+            <input id="market-tw" type="radio" name="market" value="tw">
+            <span>台股</span>
+          </label>
         </div>
       </fieldset>
-      <fieldset>
-        <legend>清除資料</legend>
-        <p class="trouble">忘記密碼就無法救回持股、交易和 API 金鑰。若要放棄這份資料，可以清除這台瀏覽器裡的全部內容。清除後無法復原。</p>
-        <p id="settings-wipe-hint" class="trouble" hidden></p>
-        <div class="dialog-actions">
-          <button type="button" class="btn danger" id="settings-wipe">清除所有資料</button>
-        </div>
-      </fieldset>
+      <p id="us-key-hint" class="callout" hidden>美股股價需要 Twelve Data 的 API 金鑰。請到 <a href="https://twelvedata.com/" target="_blank" rel="noopener noreferrer">https://twelvedata.com/</a> 申請。金鑰只存在這台瀏覽器，不會寫進資料庫，也不會放進這個網站的程式碼。</p>
+      <label for="page-name">頁面名稱</label>
+      <input id="page-name" name="page-name" type="text" maxlength="40" autocomplete="off" enterkeyhint="next" placeholder="例如王佳興的美股">
+      <label for="edit-password">編輯密碼</label>
+      <input id="edit-password" name="edit-password" type="password" maxlength="200" autocomplete="new-password" autocapitalize="off" spellcheck="false" enterkeyhint="next">
+      <p class="hint">至少 8 個字元，越長越不容易被猜到。每一頁的密碼各自獨立。</p>
+      <label for="edit-password-2">再輸入一次</label>
+      <input id="edit-password-2" name="edit-password-2" type="password" maxlength="200" autocomplete="new-password" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <p id="create-error" class="form-error trouble" role="alert"></p>
+      <p id="create-status" class="hint" role="status"></p>
+      </div>
       <div class="dialog-actions">
-        <button type="button" class="btn" id="settings-close">關閉</button>
+        <button type="button" class="btn" id="create-cancel">取消</button>
+        <button type="submit" class="btn primary" id="create-submit">建立</button>
       </div>
     </form>
   </dialog>
 
-  <!--
-    腳本順序不要對調：
-    1. Chart.js：市值圓餅圖
-    2. Lightweight Charts：個股折線、K 線、成交量
-    3. portfolio.js 計算
-    4. prices.js 查股價
-    5. chart-view.js 把價格畫出來
-    6. vault.js 用密碼加密持股與設定
-    7. config.js 公開的 Google 用戶端 ID
-    8. drive-sync.js 同步到自己的雲端硬碟
-    9. app.js 把按鈕和畫面接起來
-  -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js"></script>
-  <script src="prices.js"></script>
-  <script src="chart-view.js"></script>
-  <script src="vault.js"></script>
-  <script src="config.js"></script>
-  <script src="drive-sync.js"></script>
-  <script src="app.js"></script>
+  <dialog id="unlock-dialog" aria-labelledby="unlock-title">
+    <form id="unlock-form" novalidate>
+      <div class="dialog-scroll">
+      <h2 id="unlock-title">輸入編輯密碼</h2>
+      <p class="hint">密碼正確之後，這台瀏覽器會記住，直到按「鎖定」。密碼本身不會存下來。忘記時只有網站主人能在 Firebase 主控台重設，這個網站寄不出信。</p>
+      <label for="unlock-password">這一頁的編輯密碼</label>
+      <input id="unlock-password" type="password" maxlength="200" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <p id="unlock-error" class="form-error trouble" role="alert"></p>
+      <p id="unlock-status" class="hint" role="status"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="unlock-cancel">取消</button>
+        <button type="submit" class="btn primary" id="unlock-submit">解鎖</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="lib/site.js?v=20261204-1"></script>
 </body>
 </html>
