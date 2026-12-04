@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261204-1">
+  <link rel="stylesheet" href="style.css?v=20261204-2">
 </head>
 <body class="nwb">
   <header class="site-header">
@@ -64,31 +64,110 @@
           <p id="twelve-state" class="hint" role="status"></p>
         </section>
 
-        <section class="panel" aria-labelledby="holdings-heading">
-          <h3 id="holdings-heading">持股</h3>
-          <p id="cost-hint" class="hint">這一版先把持股記下來，還沒有股價和損益。</p>
-          <p id="holdings-empty" class="hint" hidden>還沒有持股。</p>
-          <ul id="holding-list" class="holding-list"></ul>
-          <form id="holding-form" hidden novalidate>
-            <div class="holding-fields">
-              <div>
-                <label for="holding-symbol">代號</label>
-                <input id="holding-symbol" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12">
-              </div>
-              <div>
-                <label for="holding-shares">股數</label>
-                <input id="holding-shares" type="number" inputmode="decimal" min="0" step="any">
-              </div>
-              <div>
-                <label for="holding-cost">每股成本</label>
-                <input id="holding-cost" type="number" inputmode="decimal" min="0" step="any">
-              </div>
+        <section class="summary" aria-label="投資組合合計">
+          <article class="summary-card"><h3>總市值</h3><p id="sum-market" class="figure">—</p></article>
+          <article class="summary-card"><h3>總成本</h3><p id="sum-cost" class="figure">—</p></article>
+          <article class="summary-card"><h3>總損益</h3><p id="sum-pl" class="figure">—</p></article>
+          <article class="summary-card"><h3>總報酬率</h3><p id="sum-pct" class="figure">—</p></article>
+        </section>
+        <p id="sum-note" class="note"></p>
+        <p id="price-note" class="hint"></p>
+
+        <div class="toolbar" id="portfolio-tools">
+          <button type="button" class="btn primary" id="add-open" hidden>新增持股</button>
+          <button type="button" class="btn" id="refresh-btn">更新股價</button>
+          <button type="button" class="btn" id="template-btn">下載空白範本</button>
+          <button type="button" class="btn" id="import-btn" hidden>匯入 CSV</button>
+          <button type="button" class="btn" id="export-btn">匯出 CSV</button>
+          <label class="color-toggle" for="color-mode">漲跌顏色
+            <select id="color-mode">
+              <option value="green-up">綠漲紅跌</option>
+              <option value="red-up">紅漲綠跌</option>
+            </select>
+          </label>
+          <label class="sort-bar" for="sort-key">排序
+            <select id="sort-key">
+              <option value="ticker:asc">代號由小到大</option>
+              <option value="ticker:desc">代號由大到小</option>
+              <option value="market:desc">市值由大到小</option>
+              <option value="pl:desc">損益由大到小</option>
+              <option value="plPct:desc">報酬率由大到小</option>
+            </select>
+          </label>
+          <button type="button" class="btn danger" id="delete-page-open" hidden>刪除這個頁面</button>
+          <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
+        </div>
+
+        <section class="panel csv-panel" id="csv-panel" hidden>
+          <h3>
+            <button type="button" class="csv-toggle" id="csv-toggle" aria-expanded="false" aria-controls="csv-body">
+              <span>持股 CSV</span>
+              <span class="csv-toggle-state"><span id="csv-toggle-word" class="csv-toggle-word">展開</span></span>
+            </button>
+          </h3>
+          <div id="csv-body" class="csv-body" hidden>
+            <p class="hint">欄位是代號、股數、成本。美股可以選擇單位成本或總成本。按套用會先預覽，確認後才寫進這一頁。</p>
+            <label class="visually-hidden" for="csv-text">持股 CSV 文字</label>
+            <textarea id="csv-text" class="csv-text" rows="8" spellcheck="false" autocapitalize="off"></textarea>
+            <div class="csv-actions">
+              <button type="button" class="btn" id="csv-copy">複製</button>
+              <button type="button" class="btn" id="csv-reload">還原成目前持股</button>
+              <button type="button" class="btn primary" id="csv-apply">套用</button>
             </div>
-            <p id="holding-error" class="form-error trouble" role="alert"></p>
-            <div class="dialog-actions">
-              <button type="submit" class="btn primary" id="holding-submit">新增持股</button>
+          </div>
+        </section>
+
+        <div class="table-scroll">
+          <table id="holdings-table" hidden>
+            <thead>
+              <tr>
+                <th data-sort="ticker">代號</th>
+                <th data-sort="shares">股數</th>
+                <th data-sort="avgCost">每股成本</th>
+                <th data-sort="price">股價</th>
+                <th data-sort="volume">當日成交量</th>
+                <th data-sort="market">市值</th>
+                <th data-sort="cost">成本</th>
+                <th data-sort="pl">損益</th>
+                <th data-sort="plPct">報酬率</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="holdings-body"></tbody>
+          </table>
+        </div>
+        <p id="holdings-empty" class="hint">還沒有持股。</p>
+
+        <section class="market-layout" aria-label="市值占比與大盤">
+          <section class="panel pie-panel">
+            <h3>市值占比</h3>
+            <p id="pie-note" class="hint"></p>
+            <div class="pie-box"><canvas id="pie-chart" aria-label="持股市值圓餅圖"></canvas></div>
+          </section>
+          <section class="panel index-panel">
+            <div class="chart-head">
+              <h3 id="index-heading">大盤指數</h3>
+              <div id="index-tabs" class="index-tabs" role="tablist"></div>
             </div>
-          </form>
+            <div id="index-widget" class="index-widget"></div>
+            <div id="index-chart" class="chart-box" hidden></div>
+            <p id="index-message" class="hint"></p>
+          </section>
+        </section>
+
+        <section class="panel" id="chart-panel" hidden>
+          <div class="chart-head">
+            <h3 id="chart-title">個股圖</h3>
+            <div class="index-tabs">
+              <button type="button" class="btn small is-active" data-style="line">折線</button>
+              <button type="button" class="btn small" data-style="candle">K線</button>
+              <button type="button" class="btn small" data-range="1m">1個月</button>
+              <button type="button" class="btn small" data-range="6m">6個月</button>
+              <button type="button" class="btn small is-active" data-range="1y">1年</button>
+            </div>
+          </div>
+          <div id="price-chart" class="chart-box"></div>
+          <p id="chart-message" class="hint"></p>
         </section>
       </div>
     </section>
@@ -147,6 +226,82 @@
     </form>
   </dialog>
 
-  <script type="module" src="lib/site.js?v=20261204-1"></script>
+  <dialog id="trade-dialog" aria-labelledby="trade-title">
+    <form id="trade-form" novalidate>
+      <div class="dialog-scroll">
+        <h2 id="trade-title">持股</h2>
+        <div id="trade-symbol-row">
+          <label for="trade-symbol">代號</label>
+          <input id="trade-symbol" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        </div>
+        <div id="trade-shares-row">
+          <label for="trade-shares">股數</label>
+          <input id="trade-shares" type="number" inputmode="decimal" min="0" step="any">
+        </div>
+        <div id="trade-cost-row">
+          <label id="trade-cost-label" for="trade-cost">每股成本</label>
+          <input id="trade-cost" type="number" inputmode="decimal" min="0" step="any">
+        </div>
+        <p id="trade-error" class="form-error trouble" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="trade-cancel">取消</button>
+        <button type="submit" class="btn primary" id="trade-submit">確定</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form id="import-form" novalidate>
+      <div class="dialog-scroll">
+        <h2 id="import-title">匯入 CSV</h2>
+        <fieldset id="cost-mode-field">
+          <legend>成本欄的意思</legend>
+          <label><input id="cost-unit" type="radio" name="cost-mode" value="unit" checked> 單位成本（每股）</label>
+          <label><input id="cost-total" type="radio" name="cost-mode" value="total"> 總成本（這筆一共花了多少）</label>
+        </fieldset>
+        <fieldset>
+          <legend>怎麼跟現有清單合併</legend>
+          <label><input id="import-merge" type="radio" name="import-mode" value="merge" checked> 合併到現有持股</label>
+          <label><input id="import-replace" type="radio" name="import-mode" value="replace"> 取代現有持股</label>
+        </fieldset>
+        <div class="toolbar">
+          <button type="button" class="btn" id="import-file">選擇檔案</button>
+          <button type="button" class="btn" id="import-preview-btn">預覽文字框</button>
+        </div>
+        <div id="import-preview" class="preview-wrap"></div>
+        <p id="import-error" class="form-error trouble" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="import-cancel">取消</button>
+        <button type="button" class="btn primary" id="import-apply" disabled>確認匯入</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-page-dialog" aria-labelledby="delete-page-title">
+    <form id="delete-page-form" novalidate>
+      <div class="dialog-scroll">
+        <h2 id="delete-page-title">刪除這個頁面</h2>
+        <p class="hint">刪除後不能復原。頁面、編輯密碼和已存的股價圖都會清掉。請輸入頁面名稱「<strong id="delete-page-expect"></strong>」。</p>
+        <label for="delete-page-input">頁面名稱</label>
+        <input id="delete-page-input" type="text" autocomplete="off" maxlength="40">
+        <p id="delete-page-error" class="form-error trouble" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="delete-page-cancel">取消</button>
+        <button type="submit" class="btn danger" id="delete-page-submit" disabled>刪除這個頁面</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="portfolio.js?v=20261204-2"></script>
+  <script src="prices.js?v=20261204-2"></script>
+  <script src="chart-view.js?v=20261204-2"></script>
+  <script src="tw/holdings.js?v=20261204-2"></script>
+  <script src="tw/prices.js?v=20261204-2"></script>
+  <script type="module" src="lib/site.js?v=20261204-2"></script>
 </body>
 </html>
