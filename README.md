@@ -11,9 +11,9 @@
 1. 打開首頁，按「建立新頁面」。
 2. 選「美股」或「台股」，填頁面名稱和編輯密碼（至少 8 個字元，兩次要一樣）。
 3. 首頁會列出所有頁面。點進去先是唯讀。
-4. 按「編輯」，輸入這一頁的密碼，才可以新增或刪除持股。
+4. 按「編輯」，輸入這一頁的密碼，才可以新增、加碼、減碼、編輯、刪除、匯入 CSV，或刪除整頁。
 5. 這台瀏覽器會記住已經解鎖，直到按「鎖定」，或換一台瀏覽器、用無痕視窗。密碼本身不會存下來。
-6. 持股會寫進 Firestore。這一版還沒有股價和損益，只是先證明唯讀和編輯真的不一樣。
+6. 「更新股價」會向 Twelve Data（美股，用這台瀏覽器的金鑰）或證交所／FinMind（台股）查價格。解鎖時會把價格和日線存進這一頁；沒解鎖時只更新這台畫面。
 
 同一個人如果美股、台股都要記，就建立兩次。
 
@@ -25,6 +25,39 @@
 
 不會寫進 Firestore，也不會寫進這個倉庫。換瀏覽器要再貼一次。請不要把金鑰貼到 GitHub、聊天室或截圖。
 
+沒有金鑰的人仍看得到**編輯者上次更新時存下的股價和圖**。那些數字在持股列的 `price`、`dayChangeRatio`、`volume`、`pricedAt`，日線在 `pages/{頁面ID}/series/{代號}`。若編輯者還沒更新過，畫面會說明需要金鑰，或等編輯者按一次「更新股價」。
+
+美股免費額度大約每分鐘 8 個代號。持股較多時，畫面會寫「更新中 8/22…」，每批之間會等。台股上市用證交所，上櫃用 FinMind，都不需要金鑰。
+
+## 持股可以做什麼
+
+解鎖之後：
+
+- 新增持股。同一代號要再用「加碼」，加碼會重算每股平均成本。
+- 「減碼」只減少股數，均價不變。不能賣超過持有股數。賣到 0 會從清單移除。
+- 「編輯」直接改股數和成本，不重算。「刪除」拿掉這一檔。
+- 「下載空白範本」、匯出 CSV、頁面上的持股 CSV。美股匯入可以選單位成本或總成本，先預覽，再選合併或取代。有問題的列不會寫入。台股成本一律是每股成本。
+- 漲跌顏色可改成綠漲紅跌或紅漲綠跌，記在這台瀏覽器。
+- 點欄位名稱可以排序。手機上改用「排序」選單。
+- 點一列看折線或 K 線，可切 1 個月、6 個月、1 年，圖下有成交量。
+- 有股價後畫市值圓餅，小於 2% 合併成「其他」。
+- 美股頁有道瓊、那斯達克、標普 500、VIX 的 TradingView 圖，不扣 Twelve Data 次數。台股頁畫加權指數。
+
+「刪除這個頁面」只在編輯中出現。要輸入完整頁面名稱才會刪。頁面、密碼雜湊、其他瀏覽器的解鎖紀錄和走勢會一起刪掉，不能復原。
+
+## 規則要再發布一次
+
+這一版的 `firestore.rules` 多了兩件事：已解鎖的編輯者可以刪整頁（含 `private/auth`、`editors`、`series`），以及所有人可以讀 `series` 裡的日線。請再貼上一次，否則刪除頁面和存圖會被拒絕。
+
+1. 打開 [Firestore 規則](https://console.firebase.google.com/project/next-warren-buffett/firestore/rules)。
+2. 確認是 Firestore Database 的 `(default)`，不是 Realtime Database。
+3. 上方選「規則」（Rules）。
+4. 全選刪掉畫面上的規則。
+5. 打開合併後的 `firestore.rules`，從第一行 `rules_version = '2';` 複製到最後一個 `}`，貼上。
+6. 按「發布」（Publish）。看到新的發布時間即可。
+
+匿名登入和授權網域如果第一階段已經設好，不用再改。
+
 ## 資料和密碼怎麼擋
 
 Spark 方案不能用 Cloud Functions，所以沒有自己的伺服器可以幫你檢查密碼。檢查做在 Firestore 安全規則裡。瀏覽器裡的按鈕藏起來不算數，直接呼叫 API 也要過規則。
@@ -35,9 +68,10 @@ Spark 方案不能用 Cloud Functions，所以沒有自己的伺服器可以幫�
 
 | 位置 | 誰讀得到 | 裡面有什麼 |
 | --- | --- | --- |
-| `pages/{頁面ID}` | 匿名登入後，所有人 | 名稱、市場（`us` 或 `tw`）、公開的 `salt`、持股。沒有密碼。 |
+| `pages/{頁面ID}` | 匿名登入後，所有人 | 名稱、市場（`us` 或 `tw`）、公開的 `salt`、持股和上次股價。沒有密碼，也沒有 API 金鑰。 |
+| `pages/{頁面ID}/series/{代號}` | 匿名登入後，所有人 | 編輯者存下的日線，給沒有金鑰的人看圖。 |
 | `pages/{頁面ID}/private/auth` | 瀏覽器讀不到。只有規則和主控台看得到 | `hash`：編輯密碼的雜湊 |
-| `pages/{頁面ID}/editors/{這台瀏覽器的 uid}` | 只有這台瀏覽器讀得到，不能列出別人的 | 同一串 `hash`。寫入時規則會拿它跟 `private/auth` 比較，不一樣就拒絕 |
+| `pages/{頁面ID}/editors/{這台瀏覽器的 uid}` | 只有這台瀏覽器讀得到自己的那一筆。刪整頁時，編輯者可以列出並刪掉全部 | 同一串 `hash`。寫入時規則會拿它跟 `private/auth` 比較，不一樣就拒絕 |
 
 改頁面（例如存持股）要同時成立：
 
@@ -170,7 +204,9 @@ python3 -m http.server
 | --- | --- |
 | `index.html` | 首頁和單一頁面的標記。文案是繁體中文。 |
 | `style.css` | 外觀。手機上輸入字級是 16px，按鈕夠大。 |
-| `lib/site.js` | 匿名登入、建立頁面、唯讀／編輯、持股佔位。 |
+| `lib/site.js` | 匿名登入、建立頁面、唯讀／編輯、刪除整頁。 |
+| `lib/portfolio-page.js` | 持股表、CSV、股價、圖、圓餅、大盤。 |
+| `lib/portfolio-bridge.js` | 把頁面持股接上原本的加碼減碼算法，並留下股價欄位。 |
 | `lib/password.js` | PBKDF2 雜湊。網站和主人的計算頁共用。 |
 | `lib/page-model.js` | 頁面欄位、代號檢查。金鑰只透過這裡進 `localStorage`。 |
 | `lib/firebase-config.js` | 公開的 Firebase 網頁設定。沒有 Analytics。 |
@@ -178,8 +214,7 @@ python3 -m http.server
 | `firestore.rules` | 要貼進主控台的安全規則。 |
 | `firebase.json` | 只指向規則檔，沒有 Hosting。 |
 | `tools/new-password-hash.html` | 主人在瀏覽器裡計算新雜湊。 |
-| `portfolio.js`、`prices.js`、`chart-view.js`、`tw/holdings.js`、`tw/prices.js`、`app.js`、`tw/app.js` | 舊的持股計算和畫面還留著，這一版首頁沒有載入。 |
-| `vault.js`、`drive-sync.js`、`config.js` | 舊的整站密碼和雲端硬碟。首頁沒有載入，也不使用 Google 登入。 |
+| `portfolio.js`、`prices.js`、`chart-view.js`、`tw/holdings.js`、`tw/prices.js` | 加碼減碼、CSV、美股報價、台股報價和圖表。首頁會載入。 |
 
 `tw/index.html` 只會回到首頁。
 
@@ -192,10 +227,9 @@ node tests/password.test.js
 node tests/page-model.test.js
 node tests/rules.test.js
 node tests/pages.test.js
+node tests/portfolio-bridge.test.js
 node tests/portfolio.test.js
-node tests/vault.test.js
 node tests/tw-portfolio.test.js
-node tests/drive-sync.test.js
 ```
 
 看到「失敗 0 項」就代表那些例子都算對。`tests/rules.test.js` 只檢查規則檔有沒有寫上該有的限制，不會連上 Firebase，也沒有代替主控台按發布。

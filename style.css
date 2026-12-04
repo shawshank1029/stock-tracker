@@ -1166,6 +1166,38 @@ body.nwb .holding-list p {
 
 body.nwb .holding-list .btn { flex: 0 0 auto; }
 
+body.nwb .holding-fields,
+body.nwb .table-scroll {
+  max-width: 100%;
+}
+
+body.nwb .table-scroll { overflow-x: auto; }
+
+body.nwb .color-toggle,
+body.nwb .sort-bar,
+body.nwb .sort-bar select,
+body.nwb #color-mode {
+  font-size: 16px;
+}
+
+body.nwb .color-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+body.nwb .market-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+@media (min-width: 800px) {
+  body.nwb .market-layout { grid-template-columns: 1fr 1.2fr; }
+}
+
 body.nwb .holding-fields {
   display: grid;
   gap: 8px;

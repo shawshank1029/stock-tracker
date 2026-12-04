@@ -82,6 +82,25 @@ import('../lib/page-model.js').then(function (model) {
       apiKey: 'secret',
     }]);
     assert.deepStrictEqual(written, { holdings: [{ symbol: '2330', shares: 10, cost: 580 }] });
+    var priced = model.holdingsWrite([{
+      symbol: 'AAPL',
+      shares: 2,
+      cost: 100,
+      price: 110,
+      dayChangeRatio: 0.01,
+      volume: 1000,
+      pricedAt: '2026-12-04',
+      apiKey: 'nope',
+    }]);
+    assert.deepStrictEqual(priced.holdings[0], {
+      symbol: 'AAPL',
+      shares: 2,
+      cost: 100,
+      price: 110,
+      dayChangeRatio: 0.01,
+      volume: 1000,
+      pricedAt: '2026-12-04',
+    });
     assert.strictEqual(model.formatHoldingLine(written.holdings[0], 'tw').indexOf('元') !== -1, true);
     assert.strictEqual(model.formatHoldingLine({ shares: 10, cost: 150 }, 'us').indexOf('美元') !== -1, true);
   });
