@@ -1243,6 +1243,36 @@ body.nwb td.ticker .ticker-name {
 
 #shot-table select.loss { color: var(--down); font-weight: 700; }
 
+.shot-compare {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.shot-compare article {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.shot-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.shot-compare p,
+.shot-warn {
+  margin: 2px 0 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.shot-warn { color: var(--trouble); font-weight: 700; }
+
 @media (max-width: 600px) {
   body.nwb td.ticker .ticker-name {
     display: block;
