@@ -91,7 +91,7 @@ import('../lib/screenshot.js').then(async function (shot) {
     var body = shot.geminiRequest({ mimeType: 'image/jpeg', data: 'abc' });
     assert.strictEqual(body.generationConfig.responseMimeType, 'application/json');
     assert.strictEqual(body.contents[0].parts[1].inlineData.data, 'abc');
-    assert.ok(shot.geminiEndpoint('test-key').indexOf('/models/gemini-2.5-flash:generateContent?key=test-key') !== -1);
+    assert.ok(shot.geminiEndpoint('test-key').indexOf('/models/gemini-3.5-flash-lite:generateContent?key=test-key') !== -1);
     var read = shot.interpretGemini(payload('[{"symbol":"2330","shares":"1,000","avgCost":"910"}]'), 'tw');
     assert.deepStrictEqual(read.rows, [{ symbol: '2330', shares: 1000, avgCost: 910 }]);
     assert.strictEqual(shot.interpretGemini({}, 'tw').error, 'Gemini 沒有回傳內容。沒有辨識到內容。');
@@ -106,6 +106,14 @@ import('../lib/screenshot.js').then(async function (shot) {
       market: 'tw',
       downscale: async function () { return { mimeType: 'image/jpeg', data: 'abc', width: 10, height: 10 }; },
       fetch: async function (url, init) {
+        if (String(url).indexOf(':generateContent') === -1) {
+          return {
+            ok: true,
+            json: async function () {
+              return { models: [{ name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] };
+            },
+          };
+        }
         calls += 1;
         seen.url = url;
         seen.body = JSON.parse(init.body);
@@ -145,7 +153,10 @@ import('../lib/screenshot.js').then(async function (shot) {
     apiKey: 'secret-key-value',
     market: 'us',
     downscale: async function () { return { data: 'abc' }; },
-    fetch: async function () {
+    fetch: async function (url) {
+      if (String(url).indexOf(':generateContent') === -1) {
+        return { ok: false, status: 500, json: async function () { return {}; } };
+      }
       badCalls += 1;
       return {
         ok: false,
@@ -186,6 +197,7 @@ import('../lib/screenshot.js').then(async function (shot) {
   var fallback = await shot.recognizeScreenshot({ type: 'image/jpeg' }, {
     apiKey: 'secret-key-value',
     market: 'tw',
+    models: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'],
     downscale: async function () { return { data: 'abc' }; },
     fetch: async function (url) {
       models.push(url);
@@ -239,6 +251,106 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.strictEqual(shot.geminiFailureHint(429, 'RESOURCE_EXHAUSTED', ''), '免費額度用完了，請稍後再試。');
     assert.strictEqual(shot.geminiFailureHint(503, 'UNAVAILABLE', ''), 'Gemini 暫時忙碌，請稍後再試。');
     assert.strictEqual(shot.geminiFailureHint(404, 'NOT_FOUND', ''), '這個模型目前找不到。');
+  });
+
+  test('模型清單優先 flash-lite，再依版本，並排除不適合的模型', function () {
+    var ranked = shot.rankGeminiModels({
+      models: [
+        { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-3.5-flash-preview', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-2.5-flash-tts', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-2.0-flash-live', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-embedding-001', supportedGenerationMethods: ['embedContent'] },
+        { name: 'models/gemini-pro', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['countTokens'] },
+      ],
+    });
+    assert.deepStrictEqual(ranked, [
+      'gemini-3.5-flash-lite',
+      'gemini-2.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-2.5-flash',
+    ]);
+  });
+
+  var storage = memoryStorage();
+  var now = 1700000000000;
+  var listCalls = 0;
+  var picked = [];
+  function listingFetch(url) {
+    if (String(url).indexOf(':generateContent') === -1) {
+      listCalls += 1;
+      assert.ok(String(url).indexOf('secret-key-value') !== -1);
+      return Promise.resolve({
+        ok: true,
+        json: async function () {
+          return {
+            nextPageToken: listCalls === 1 ? 'page-2' : '',
+            models: listCalls === 1
+              ? [{ name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] }]
+              : [
+                { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+                { name: 'models/gemini-3.5-flash-preview', supportedGenerationMethods: ['generateContent'] },
+              ],
+          };
+        },
+      });
+    }
+    picked.push(String(url));
+    if (String(url).indexOf('gemini-3.5-flash-lite') !== -1) {
+      return Promise.resolve({
+        ok: false,
+        status: 404,
+        json: async function () { return { error: { status: 'NOT_FOUND', message: 'no longer available' } }; },
+      });
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async function () { return payload('[{"symbol":"2330","shares":"1","avgCost":"1"}]'); },
+    });
+  }
+  var firstPick = await shot.recognizeScreenshot({ type: 'image/jpeg' }, {
+    apiKey: 'secret-key-value',
+    market: 'tw',
+    storage: storage,
+    now: now,
+    downscale: async function () { return { data: 'abc' }; },
+    fetch: listingFetch,
+  });
+  var listsAfterFirst = listCalls;
+  var secondPick = await shot.recognizeScreenshot({ type: 'image/jpeg' }, {
+    apiKey: 'secret-key-value',
+    market: 'tw',
+    storage: storage,
+    now: now + 60 * 1000,
+    downscale: async function () { return { data: 'abc' }; },
+    fetch: listingFetch,
+  });
+  var stale = await shot.chooseGeminiModels('secret-key-value', {
+    storage: storage,
+    now: now + shot.MODEL_CACHE_MS + 5,
+    fetch: async function () {
+      listCalls += 1;
+      return { ok: false, status: 500, json: async function () { return {}; } };
+    },
+  });
+  test('查得到的模型會記一天，404 改試下一個，清單失敗用固定候選', function () {
+    assert.deepStrictEqual(firstPick.rows, [{ symbol: '2330', shares: 1, avgCost: 1 }]);
+    assert.ok(picked[0].indexOf('gemini-3.5-flash-lite') !== -1);
+    assert.ok(picked[1].indexOf('gemini-2.0-flash') !== -1);
+    assert.strictEqual(listsAfterFirst, 2);
+    assert.strictEqual(listCalls, 3);
+    assert.deepStrictEqual(secondPick.rows, [{ symbol: '2330', shares: 1, avgCost: 1 }]);
+    assert.deepStrictEqual(stale, shot.GEMINI_FALLBACK_MODELS);
+    var keys = Object.keys(storage.data);
+    assert.strictEqual(keys.length, 1);
+    assert.strictEqual(keys[0].indexOf('secret-key-value'), -1);
+    assert.ok(keys[0].indexOf(shot.MODEL_CACHE_PREFIX) === 0);
   });
 
   console.log('');
