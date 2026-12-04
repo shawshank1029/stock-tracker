@@ -514,6 +514,201 @@
     });
   }
 
+  function shiftYyyymmdd(yyyymmdd, days) {
+    var text = String(yyyymmdd || '');
+    var dt = new Date(Date.UTC(Number(text.slice(0, 4)), Number(text.slice(4, 6)) - 1, Number(text.slice(6, 8))));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    var month = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    var day = String(dt.getUTCDate()).padStart(2, '0');
+    return String(dt.getUTCFullYear()) + month + day;
+  }
+
+  // 圖表套件把數字時間當成 UTC 顯示。把台北時鐘寫進時間戳，橫軸才會是 09:00。
+  function taipeiAxisTime(yyyymmdd, hhmmss) {
+    var text = String(yyyymmdd || '');
+    var clock = String(hhmmss || '00:00:00');
+    var iso = text.slice(0, 4) + '-' + text.slice(4, 6) + '-' + text.slice(6, 8) + 'T' + clock + 'Z';
+    var ms = Date.parse(iso);
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+  }
+
+  function parseIntradayIndex(payload) {
+    var data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    if (!data || data.stat !== 'OK' || !Array.isArray(data.data)) {
+      return { error: (data && data.stat) || '沒有盤中加權指數。', date: data && data.date || '', points: [] };
+    }
+    var fields = data.fields || [];
+    var timeIndex = fields.indexOf('時間');
+    var valueIndex = fields.indexOf('發行量加權股價指數');
+    if (timeIndex < 0 || valueIndex < 0) {
+      return { error: '盤中指數的欄位對不上。', date: data.date || '', points: [] };
+    }
+    var points = [];
+    data.data.forEach(function (row) {
+      var clock = row && row[timeIndex];
+      var value = parseNumber(row && row[valueIndex]);
+      if (!clock || !Number.isFinite(value)) return;
+      points.push({ time: String(clock), value: value });
+    });
+    return { error: null, date: String(data.date || ''), points: points };
+  }
+
+  // 每 5 秒一筆。留下 09:00 到 13:30 每一分鐘的最後一筆。
+  function downsampleIntraday(points, yyyymmdd) {
+    var byMinute = {};
+    (points || []).forEach(function (point) {
+      var clock = String(point.time || '');
+      if (clock < '09:00:00' || clock > '13:30:00') return;
+      if (!Number.isFinite(point.value)) return;
+      byMinute[clock.slice(0, 5)] = point.value;
+    });
+    return Object.keys(byMinute).sort().map(function (minute) {
+      return {
+        time: taipeiAxisTime(yyyymmdd, minute + ':00'),
+        date: minute,
+        open: byMinute[minute],
+        high: byMinute[minute],
+        low: byMinute[minute],
+        close: byMinute[minute],
+        volume: 0,
+      };
+    }).filter(function (point) { return Number.isFinite(point.time); });
+  }
+
+  function intradayBounds(yyyymmdd) {
+    return {
+      from: taipeiAxisTime(yyyymmdd, '09:00:00'),
+      to: taipeiAxisTime(yyyymmdd, '13:30:00'),
+    };
+  }
+
+  function taipeiClock(date) {
+    var parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Taipei',
+      weekday: 'short',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date || new Date());
+    var out = { weekday: '', hour: 0, minute: 0 };
+    var year = '';
+    var month = '';
+    var day = '';
+    parts.forEach(function (part) {
+      if (part.type === 'weekday') out.weekday = part.value;
+      if (part.type === 'hour') out.hour = Number(part.value);
+      if (part.type === 'minute') out.minute = Number(part.value);
+      if (part.type === 'year') year = part.value;
+      if (part.type === 'month') month = part.value;
+      if (part.type === 'day') day = part.value;
+    });
+    out.yyyymmdd = year + month + day;
+    return out;
+  }
+
+  function inTaiexSession(date) {
+    var clock = taipeiClock(date);
+    if (clock.weekday === 'Sat' || clock.weekday === 'Sun') return false;
+    var minutes = clock.hour * 60 + clock.minute;
+    return minutes >= 9 * 60 && minutes <= 13 * 60 + 30;
+  }
+
+  function parseInstitutional(payload) {
+    var data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    if (!data || data.stat !== 'OK' || !Array.isArray(data.data)) {
+      return { error: (data && data.stat) || '沒有三大法人資料。', date: '', foreign: null, trust: null, dealer: null };
+    }
+    function total(match) {
+      var sum = 0;
+      var found = false;
+      data.data.forEach(function (row) {
+        var name = String(row && row[0] || '');
+        if (!match(name)) return;
+        var value = parseNumber(row[3]);
+        if (!Number.isFinite(value)) return;
+        sum += value;
+        found = true;
+      });
+      return found ? sum : null;
+    }
+    return {
+      error: null,
+      date: String(data.date || ''),
+      foreign: total(function (name) { return name.indexOf('外資') === 0; }),
+      trust: total(function (name) { return name === '投信'; }),
+      dealer: total(function (name) { return name.indexOf('自營商') === 0; }),
+    };
+  }
+
+  function parseMarginChange(payload) {
+    var data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    var tables = data && Array.isArray(data.tables) ? data.tables : [];
+    var table = null;
+    tables.forEach(function (item) {
+      if (table) return;
+      if (item && Array.isArray(item.fields) && item.fields.indexOf('今日餘額') !== -1) table = item;
+    });
+    if (!data || data.stat !== 'OK' || !table) {
+      return { error: '沒有融資餘額資料。', date: data && data.date || '', change: null, balance: null };
+    }
+    var row = null;
+    (table.data || []).forEach(function (item) {
+      if (row) return;
+      var name = String(item && item[0] || '');
+      if (name.indexOf('融資') === 0 && name.indexOf('金額') === -1) row = item;
+    });
+    if (!row) return { error: '找不到融資餘額。', date: String(data.date || ''), change: null, balance: null };
+    var previous = parseNumber(row[4]);
+    var current = parseNumber(row[5]);
+    if (!Number.isFinite(previous) || !Number.isFinite(current)) {
+      return { error: '融資餘額無法讀取。', date: String(data.date || ''), change: null, balance: null };
+    }
+    return { error: null, date: String(data.date || ''), change: current - previous, balance: current };
+  }
+
+  async function fetchInstitutional() {
+    return scheduleTwse(async function () {
+      var text = await fetchText('https://www.twse.com.tw/rwd/zh/fund/BFI82U?response=json');
+      return parseInstitutional(text);
+    });
+  }
+
+  async function fetchMarginChange() {
+    return scheduleTwse(async function () {
+      var text = await fetchText('https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?selectType=MS&response=json');
+      return parseMarginChange(text);
+    });
+  }
+
+  async function fetchIntradayIndex(yyyymmdd) {
+    return scheduleTwse(async function () {
+      var text = await fetchText('https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_INDEX?date=' + yyyymmdd + '&response=json');
+      var parsed = parseIntradayIndex(text);
+      var date = parsed.date || yyyymmdd;
+      return {
+        error: parsed.error,
+        date: date,
+        points: downsampleIntraday(parsed.points, date),
+        bounds: intradayBounds(date),
+      };
+    });
+  }
+
+  async function fetchLatestIntraday(startYyyymmdd) {
+    var date = String(startYyyymmdd || '');
+    var lastError = '最近沒有盤中加權指數。';
+    for (var i = 0; i < 14; i += 1) {
+      var parsed = await fetchIntradayIndex(date);
+      if (parsed.points && parsed.points.length) return parsed;
+      if (parsed.error) lastError = parsed.error;
+      date = shiftYyyymmdd(date, -1);
+    }
+    return { error: lastError, date: date, points: [], bounds: null };
+  }
+
   return {
     TWSE_GAP_MS: TWSE_GAP_MS,
     taipeiToday: taipeiToday,
@@ -538,5 +733,18 @@
     fetchIndexMonth: fetchIndexMonth,
     fetchFinMindPrices: fetchFinMindPrices,
     fetchFinMindNames: fetchFinMindNames,
+    shiftYyyymmdd: shiftYyyymmdd,
+    taipeiAxisTime: taipeiAxisTime,
+    parseIntradayIndex: parseIntradayIndex,
+    downsampleIntraday: downsampleIntraday,
+    intradayBounds: intradayBounds,
+    taipeiClock: taipeiClock,
+    inTaiexSession: inTaiexSession,
+    parseInstitutional: parseInstitutional,
+    parseMarginChange: parseMarginChange,
+    fetchInstitutional: fetchInstitutional,
+    fetchMarginChange: fetchMarginChange,
+    fetchIntradayIndex: fetchIntradayIndex,
+    fetchLatestIntraday: fetchLatestIntraday,
   };
 });

@@ -1201,9 +1201,62 @@ body.nwb .market-layout {
   body.nwb .market-layout { grid-template-columns: 1fr 1.2fr; }
 }
 
-body.nwb .holding-fields {
-  display: grid;
+body.nwb .index-widget { position: relative; }
+
+body.nwb .wheel-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: transparent;
+}
+
+@media (pointer: coarse) {
+  body.nwb .wheel-shield { display: none; }
+}
+
+body.nwb .flow-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+
+body.nwb .flow-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  align-items: center;
+}
+
+body.nwb .site-extras {
+  display: grid;
+  gap: 12px;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+
+body.nwb .fb-frame iframe,
+body.nwb .coin-card iframe {
+  display: block;
+  width: 100%;
+  max-width: 500px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+body.nwb .fb-frame iframe { height: 420px; }
+
+body.nwb .coin-card iframe {
+  max-width: 320px;
+  height: 300px;
+}
+
+@media (max-width: 600px) {
+  body.nwb .fb-frame iframe { height: 360px; }
+  body.nwb .coin-card iframe { max-width: none; }
 }
 
 @media (max-width: 600px) {
