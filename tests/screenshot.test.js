@@ -57,6 +57,8 @@ import('../lib/screenshot.js').then(async function (shot) {
       { symbol: 'brk.b', shares: '2', avgCost: null },
       { ticker: 'msft', shares: '10', cost: '1，234.5' },
       { symbol: 'aapl', shares: '5', avgCost: '1' },
+      { symbol: 'tsla', side: '現股賣出', shares: '4', price: '20' },
+      { symbol: 'meta', shares: '-3', price: '10' },
       { symbol: '2330', shares: '1', avgCost: '580' },
       { symbol: '你好', shares: '1', avgCost: '1' },
       { symbol: 'GOOG', shares: '0', avgCost: '1' },
@@ -67,20 +69,24 @@ import('../lib/screenshot.js').then(async function (shot) {
       '不是物件',
     ], 'us');
     assert.deepStrictEqual(result.rows, [
-      { symbol: 'AAPL', shares: 1000, avgCost: 150.5 },
-      { symbol: 'BRK.B', shares: 2, avgCost: null },
-      { symbol: 'MSFT', shares: 10, avgCost: 1234.5 },
+      { symbol: 'AAPL', side: 'buy', shares: 1000, price: 150.5 },
+      { symbol: 'BRK.B', side: 'buy', shares: 2, price: null },
+      { symbol: 'MSFT', side: 'buy', shares: 10, price: 1234.5 },
+      { symbol: 'AAPL', side: 'buy', shares: 5, price: 1 },
+      { symbol: 'TSLA', side: 'sell', shares: 4, price: 20 },
+      { symbol: 'META', side: 'sell', shares: 3, price: 10 },
     ]);
-    assert.deepStrictEqual(Object.keys(result.rows[0]).sort(), ['avgCost', 'shares', 'symbol']);
+    assert.deepStrictEqual(Object.keys(result.rows[0]).sort(), ['price', 'shares', 'side', 'symbol']);
+    assert.ok(shot.SCREENSHOT_PROMPT.indexOf('現股賣出') !== -1);
   });
 
   test('台股接受 2330、00878、00631L，美股代號會被丟掉', function () {
-    var text = '```json\n[{"symbol":"2330","shares":"100","avgCost":"580"},{"symbol":"00878","shares":200,"avgCost":null},{"code":"00631l","shares":"1,000","averageCost":"20"},{"symbol":"AAPL","shares":"1","avgCost":"1"}]\n```';
+    var text = '```json\n[{"symbol":"2330","side":"現股買進","shares":"100","price":"580"},{"symbol":"00878","shares":200,"avgCost":null},{"code":"00631l","shares":"1,000","averageCost":"20"},{"symbol":"AAPL","shares":"1","avgCost":"1"}]\n```';
     var parsed = shot.parseScreenshotJson(text, 'tw');
     assert.deepStrictEqual(parsed.rows, [
-      { symbol: '2330', shares: 100, avgCost: 580 },
-      { symbol: '00878', shares: 200, avgCost: null },
-      { symbol: '00631L', shares: 1000, avgCost: 20 },
+      { symbol: '2330', side: 'buy', shares: 100, price: 580 },
+      { symbol: '00878', side: 'buy', shares: 200, price: null },
+      { symbol: '00631L', side: 'buy', shares: 1000, price: 20 },
     ]);
     assert.strictEqual(shot.parseScreenshotJson('不是 json', 'tw').error, shot.SHOT_ERRORS.parse);
     assert.strictEqual(shot.parseScreenshotJson('{"nope":true}', 'tw').error, shot.SHOT_ERRORS.parse);
@@ -93,7 +99,7 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.strictEqual(body.contents[0].parts[1].inlineData.data, 'abc');
     assert.ok(shot.geminiEndpoint('test-key').indexOf('/models/gemini-3.5-flash-lite:generateContent?key=test-key') !== -1);
     var read = shot.interpretGemini(payload('[{"symbol":"2330","shares":"1,000","avgCost":"910"}]'), 'tw');
-    assert.deepStrictEqual(read.rows, [{ symbol: '2330', shares: 1000, avgCost: 910 }]);
+    assert.deepStrictEqual(read.rows, [{ symbol: '2330', side: 'buy', shares: 1000, price: 910 }]);
     assert.strictEqual(shot.interpretGemini({}, 'tw').error, 'Gemini 沒有回傳內容。沒有辨識到內容。');
   });
 
@@ -130,7 +136,7 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.strictEqual(calls, 1);
     assert.ok(seen.url.indexOf('key=test-key') !== -1);
     assert.strictEqual(seen.body.generationConfig.responseMimeType, 'application/json');
-    assert.deepStrictEqual(ok.rows, [{ symbol: '2330', shares: 1000, avgCost: 910 }]);
+    assert.deepStrictEqual(ok.rows, [{ symbol: '2330', side: 'buy', shares: 1000, price: 910 }]);
   });
 
   var missing = await shot.recognizeScreenshot({ type: 'image/jpeg' }, {
@@ -244,7 +250,7 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.ok(models[0].indexOf('gemini-2.5-flash:generateContent') !== -1);
     assert.ok(models[1].indexOf('gemini-2.0-flash:generateContent') !== -1);
     assert.ok(models[2].indexOf('gemini-2.5-flash-lite:generateContent') !== -1);
-    assert.deepStrictEqual(fallback.rows, [{ symbol: '2330', shares: 10, avgCost: 580 }]);
+    assert.deepStrictEqual(fallback.rows, [{ symbol: '2330', side: 'buy', shares: 10, price: 580 }]);
     assert.ok(blocked.error.indexOf('SAFETY') !== -1);
     assert.ok(blocked.error.indexOf('安全篩選') !== -1);
     assert.ok(truncated.error.indexOf('MAX_TOKENS') !== -1);
@@ -340,12 +346,12 @@ import('../lib/screenshot.js').then(async function (shot) {
     },
   });
   test('查得到的模型會記一天，404 改試下一個，清單失敗用固定候選', function () {
-    assert.deepStrictEqual(firstPick.rows, [{ symbol: '2330', shares: 1, avgCost: 1 }]);
+    assert.deepStrictEqual(firstPick.rows, [{ symbol: '2330', side: 'buy', shares: 1, price: 1 }]);
     assert.ok(picked[0].indexOf('gemini-3.5-flash-lite') !== -1);
     assert.ok(picked[1].indexOf('gemini-2.0-flash') !== -1);
     assert.strictEqual(listsAfterFirst, 2);
     assert.strictEqual(listCalls, 3);
-    assert.deepStrictEqual(secondPick.rows, [{ symbol: '2330', shares: 1, avgCost: 1 }]);
+    assert.deepStrictEqual(secondPick.rows, [{ symbol: '2330', side: 'buy', shares: 1, price: 1 }]);
     assert.deepStrictEqual(stale, shot.GEMINI_FALLBACK_MODELS);
     var keys = Object.keys(storage.data);
     assert.strictEqual(keys.length, 1);

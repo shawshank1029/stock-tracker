@@ -98,7 +98,22 @@ test('空白範本、空內容、重複代號與美股代號會被擋下', funct
   assert.ok(bad.rows[0].errors.join('').indexOf('代號格式') !== -1);
   assert.ok(bad.rows[1].errors.join('').indexOf('股數') !== -1);
   assert.strictEqual(bad.rows[2].errors.length, 0);
-  assert.ok(bad.rows[3].errors.join('').indexOf('重複') !== -1);
+  assert.strictEqual(bad.rows[3].errors.length, 0);
+  assert.ok(template.indexOf('負數是賣出') !== -1);
+});
+
+test('合併會把同代號加權，負股數是賣出', function () {
+  var existing = [TwHoldings.createHolding('2330', 10, 100)];
+  var parsed = TwHoldings.prepareImport('代號,股數,成本\n2330,10,200\n2330,-5,80\n6488,5,50\n');
+  var plan = TwHoldings.planImport(existing, parsed.rows, 'merge');
+  assert.ok(plan.summary[0].indexOf('2330 將合併為 15 股、平均成本 150') !== -1);
+  var merged = TwHoldings.importHoldings(existing, parsed.rows, 'merge');
+  assert.strictEqual(merged[0].shares, 15);
+  assert.strictEqual(merged[0].avgCost, 150);
+  assert.strictEqual(merged[1].ticker, '6488');
+  var blocked = TwHoldings.planImport(existing, TwHoldings.prepareImport('2330,-11,1\n').rows, 'merge');
+  assert.ok(blocked.error.indexOf('這次沒有匯入') !== -1);
+  assert.strictEqual(existing[0].shares, 10);
 });
 
 test('合併會加權，有問題的列不會進來', function () {
