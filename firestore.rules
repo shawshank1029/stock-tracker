@@ -1,0 +1,127 @@
+rules_version = '2';
+// Next Warren Buffett 的 Firestore 規則。
+// 沒有 Cloud Functions（Spark 方案）。瀏覽器先把編輯密碼做成 PBKDF2 雜湊，
+// 規則只做相等比較，不接收明文密碼。
+//
+// pages/{pageId}                         匿名登入後可讀。沒有密碼。
+// pages/{pageId}/private/auth            客戶端完全讀不到。只放 hash。
+// pages/{pageId}/editors/{uid}           只有該瀏覽器讀得到。
+//   寫入時送來的 hash 必須等於 private/auth 的 hash。
+// 修改頁面時，必須已有 editors/{自己的 uid}，而且那份 hash 仍等於目前的密碼雜湊。
+// 因此主人在主控台換掉 hash 之後，舊瀏覽器即使忘了刪 editors 也寫不進去。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAnonymous() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function pagePath(pageId) {
+      return /databases/$(database)/documents/pages/$(pageId);
+    }
+
+    function authPath(pageId) {
+      return /databases/$(database)/documents/pages/$(pageId)/private/auth;
+    }
+
+    function editorPath(pageId) {
+      return /databases/$(database)/documents/pages/$(pageId)/editors/$(request.auth.uid);
+    }
+
+    function validName(name) {
+      return name is string && name.size() > 0 && name.size() <= 40;
+    }
+
+    function validSalt(salt) {
+      return salt is string && salt.matches('^[0-9a-f]{32}$');
+    }
+
+    function validHash(hash) {
+      return hash is string && hash.matches('^[0-9a-f]{64}$');
+    }
+
+    function validMarket(market) {
+      return market == 'us' || market == 'tw';
+    }
+
+    function validHoldings(holdings) {
+      return holdings is list && holdings.size() <= 30;
+    }
+
+    function pageShape(data) {
+      return data.keys().hasOnly(['name', 'market', 'salt', 'ownerUid', 'holdings', 'createdAt', 'updatedAt'])
+        && validName(data.name)
+        && validMarket(data.market)
+        && validSalt(data.salt)
+        && data.ownerUid is string
+        && data.ownerUid.size() > 0
+        && data.ownerUid.size() <= 128
+        && validHoldings(data.holdings)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 建立頁面的人才能寫入第一次的密碼雜湊。規則的 get 讀得到客戶端讀不到的文件。
+    function isPageOwner(pageId) {
+      return isAnonymous()
+        && exists(pagePath(pageId))
+        && get(pagePath(pageId)).data.ownerUid == request.auth.uid;
+    }
+
+    // exists 不够。hash 還要等於目前的 private/auth，主人換密碼才會立刻失效。
+    function isCurrentEditor(pageId) {
+      return isAnonymous()
+        && exists(editorPath(pageId))
+        && exists(authPath(pageId))
+        && get(editorPath(pageId)).data.hash == get(authPath(pageId)).data.hash;
+    }
+
+    match /pages/{pageId} {
+      allow get, list: if isAnonymous();
+
+      allow create: if isAnonymous()
+        && pageShape(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.holdings.size() == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isCurrentEditor(pageId)
+        && pageShape(request.resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.salt == resource.data.salt
+        && request.resource.data.market == resource.data.market
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validName(request.resource.data.name)
+        && request.resource.data.updatedAt == request.time;
+
+      // 密碼文件還沒寫入時，建立者可以刪掉這筆半成品。密碼一旦寫入，客戶端不能刪頁。
+      allow delete: if isAnonymous()
+        && resource.data.ownerUid == request.auth.uid
+        && !exists(authPath(pageId));
+
+      match /private/{docId} {
+        allow read: if false;
+        allow create: if docId == 'auth'
+          && isPageOwner(pageId)
+          && request.resource.data.keys().hasOnly(['hash'])
+          && validHash(request.resource.data.hash);
+        allow update, delete: if false;
+      }
+
+      match /editors/{editorId} {
+        // 不能列出別人的解鎖紀錄，否則密碼雜湊會被讀走。
+        allow get: if isAnonymous() && request.auth.uid == editorId;
+        allow list: if false;
+        allow create, update: if isAnonymous()
+          && request.auth.uid == editorId
+          && exists(authPath(pageId))
+          && request.resource.data.keys().hasOnly(['hash', 'unlockedAt'])
+          && validHash(request.resource.data.hash)
+          && request.resource.data.hash == get(authPath(pageId)).data.hash
+          && request.resource.data.unlockedAt == request.time;
+        allow delete: if isAnonymous() && request.auth.uid == editorId;
+      }
+    }
+  }
+}
