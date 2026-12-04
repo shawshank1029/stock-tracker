@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261205-2">
+  <link rel="stylesheet" href="style.css?v=20261205-3">
 </head>
 <body class="nwb">
   <header class="site-header">
@@ -52,29 +52,43 @@
         </div>
         <p id="page-status" class="status" role="status"></p>
 
-        <section id="twelve-box" class="panel" hidden>
-          <h3>Twelve Data 金鑰</h3>
-          <p class="hint">美股股價之後會用這把金鑰。請到 <a href="https://twelvedata.com/" target="_blank" rel="noopener noreferrer">https://twelvedata.com/</a> 申請。金鑰只存在這台瀏覽器，不會寫進資料庫，也不會放進程式碼。</p>
-          <label for="twelve-key">API 金鑰</label>
-          <input id="twelve-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text">
-          <div class="toolbar">
-            <button type="button" class="btn primary" id="twelve-save">存在這台瀏覽器</button>
-            <button type="button" class="btn" id="twelve-clear">從這台瀏覽器移除</button>
-          </div>
-          <p id="twelve-state" class="hint" role="status"></p>
+        <section id="twelve-box" class="panel csv-panel" hidden>
+          <details id="twelve-details" class="key-details">
+            <summary class="csv-toggle">
+              <span id="twelve-summary" class="key-summary-label">Twelve Data 金鑰（尚未設定）</span>
+              <span class="csv-toggle-state"><span id="twelve-toggle-word" class="csv-toggle-word">展開</span></span>
+            </summary>
+            <div class="csv-body">
+              <p class="hint">美股股價之後會用這把金鑰。請到 <a href="https://twelvedata.com/" target="_blank" rel="noopener noreferrer">https://twelvedata.com/</a> 申請。金鑰只存在這台瀏覽器，不會寫進資料庫，也不會放進程式碼。</p>
+              <label for="twelve-key">API 金鑰</label>
+              <input id="twelve-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text">
+              <div class="toolbar">
+                <button type="button" class="btn primary" id="twelve-save">存在這台瀏覽器</button>
+                <button type="button" class="btn" id="twelve-clear">從這台瀏覽器移除</button>
+              </div>
+              <p id="twelve-state" class="hint" role="status"></p>
+            </div>
+          </details>
         </section>
 
-        <section id="gemini-box" class="panel" hidden>
-          <h3>Gemini 金鑰</h3>
-          <p class="hint">用來辨識對帳單截圖。請到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> 申請。金鑰只存在這台瀏覽器，不會寫進資料庫，也不會放進程式碼。</p>
-          <p class="hint">截圖會送給 Google 辨識。上傳前請裁掉帳號、姓名和其他個人資料。</p>
-          <label for="gemini-key">API 金鑰</label>
-          <input id="gemini-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text">
-          <div class="toolbar">
-            <button type="button" class="btn primary" id="gemini-save">存在這台瀏覽器</button>
-            <button type="button" class="btn" id="gemini-clear">從這台瀏覽器移除</button>
-          </div>
-          <p id="gemini-state" class="hint" role="status"></p>
+        <section id="gemini-box" class="panel csv-panel" hidden>
+          <details id="gemini-details" class="key-details">
+            <summary class="csv-toggle">
+              <span id="gemini-summary" class="key-summary-label">Gemini 金鑰（尚未設定）</span>
+              <span class="csv-toggle-state"><span id="gemini-toggle-word" class="csv-toggle-word">展開</span></span>
+            </summary>
+            <div class="csv-body">
+              <p class="hint">用來辨識對帳單截圖。請到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> 申請。金鑰只存在這台瀏覽器，不會寫進資料庫，也不會放進程式碼。</p>
+              <p class="hint">截圖會送給 Google 辨識。上傳前請裁掉帳號、姓名和其他個人資料。</p>
+              <label for="gemini-key">API 金鑰</label>
+              <input id="gemini-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text">
+              <div class="toolbar">
+                <button type="button" class="btn primary" id="gemini-save">存在這台瀏覽器</button>
+                <button type="button" class="btn" id="gemini-clear">從這台瀏覽器移除</button>
+              </div>
+              <p id="gemini-state" class="hint" role="status"></p>
+            </div>
+          </details>
         </section>
 
         <section class="summary" aria-label="投資組合合計">
@@ -389,11 +403,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js?v=20261205-2"></script>
-  <script src="prices.js?v=20261205-2"></script>
-  <script src="chart-view.js?v=20261205-2"></script>
-  <script src="tw/holdings.js?v=20261205-2"></script>
-  <script src="tw/prices.js?v=20261205-2"></script>
-  <script type="module" src="lib/site.js?v=20261205-2"></script>
+  <script src="portfolio.js?v=20261205-3"></script>
+  <script src="prices.js?v=20261205-3"></script>
+  <script src="chart-view.js?v=20261205-3"></script>
+  <script src="tw/holdings.js?v=20261205-3"></script>
+  <script src="tw/prices.js?v=20261205-3"></script>
+  <script type="module" src="lib/site.js?v=20261205-3"></script>
 </body>
 </html>
