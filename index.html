@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261204-4">
+  <link rel="stylesheet" href="style.css?v=20261205-1">
 </head>
 <body class="nwb">
   <header class="site-header">
@@ -94,6 +94,7 @@
               <option value="plPct:desc">報酬率由大到小</option>
             </select>
           </label>
+          <button type="button" class="btn" id="rename-open" hidden>改名</button>
           <button type="button" class="btn danger" id="delete-page-open" hidden>刪除這個頁面</button>
           <input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden>
         </div>
@@ -263,6 +264,7 @@
     <form id="trade-form" novalidate>
       <div class="dialog-scroll">
         <h2 id="trade-title">持股</h2>
+        <p id="trade-company" class="hint" hidden></p>
         <div id="trade-symbol-row">
           <label for="trade-symbol">代號</label>
           <input id="trade-symbol" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -312,6 +314,22 @@
     </form>
   </dialog>
 
+  <dialog id="rename-dialog" aria-labelledby="rename-title">
+    <form id="rename-form" novalidate>
+      <div class="dialog-scroll">
+        <h2 id="rename-title">改名</h2>
+        <p class="hint">網址不變。首頁清單和刪除確認都會用新名稱。</p>
+        <label for="rename-input">頁面名稱</label>
+        <input id="rename-input" type="text" maxlength="40" autocomplete="off" enterkeyhint="done">
+        <p id="rename-error" class="form-error trouble" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="rename-cancel">取消</button>
+        <button type="submit" class="btn primary" id="rename-submit">儲存</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="delete-page-dialog" aria-labelledby="delete-page-title">
     <form id="delete-page-form" novalidate>
       <div class="dialog-scroll">
@@ -330,11 +348,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js?v=20261204-4"></script>
-  <script src="prices.js?v=20261204-4"></script>
-  <script src="chart-view.js?v=20261204-4"></script>
-  <script src="tw/holdings.js?v=20261204-4"></script>
-  <script src="tw/prices.js?v=20261204-4"></script>
-  <script type="module" src="lib/site.js?v=20261204-4"></script>
+  <script src="portfolio.js?v=20261205-1"></script>
+  <script src="prices.js?v=20261205-1"></script>
+  <script src="chart-view.js?v=20261205-1"></script>
+  <script src="tw/holdings.js?v=20261205-1"></script>
+  <script src="tw/prices.js?v=20261205-1"></script>
+  <script type="module" src="lib/site.js?v=20261205-1"></script>
 </body>
 </html>

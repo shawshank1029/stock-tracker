@@ -709,6 +709,34 @@
     return { error: lastError, date: date, points: [], bounds: null };
   }
 
+  var TW_NAME_CACHE_KEY = 'nwb.tw.names';
+  var TW_NAME_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function namesOnly(infoMap) {
+    var out = {};
+    Object.keys(infoMap || {}).forEach(function (code) {
+      var name = infoMap[code] && infoMap[code].name;
+      if (typeof name === 'string' && name.trim()) out[code] = name.trim();
+    });
+    return out;
+  }
+
+  function packNameCache(map, now) {
+    return JSON.stringify({ savedAt: now, map: map });
+  }
+
+  function unpackNameCache(text, now) {
+    if (!text) return null;
+    try {
+      var data = JSON.parse(text);
+      if (!data || typeof data.savedAt !== 'number' || !data.map || typeof data.map !== 'object') return null;
+      if (now - data.savedAt > TW_NAME_CACHE_MS || now < data.savedAt) return null;
+      return data.map;
+    } catch (error) {
+      return null;
+    }
+  }
+
   return {
     TWSE_GAP_MS: TWSE_GAP_MS,
     taipeiToday: taipeiToday,
@@ -746,5 +774,10 @@
     fetchMarginChange: fetchMarginChange,
     fetchIntradayIndex: fetchIntradayIndex,
     fetchLatestIntraday: fetchLatestIntraday,
+    TW_NAME_CACHE_KEY: TW_NAME_CACHE_KEY,
+    TW_NAME_CACHE_MS: TW_NAME_CACHE_MS,
+    namesOnly: namesOnly,
+    packNameCache: packNameCache,
+    unpackNameCache: unpackNameCache,
   };
 });

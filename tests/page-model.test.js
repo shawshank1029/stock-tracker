@@ -55,6 +55,10 @@ import('../lib/page-model.js').then(function (model) {
     assert.strictEqual(model.validateName(''), '請填頁面名稱');
     assert.strictEqual(model.validateName('字'.repeat(41)), '頁面名稱最多 40 個字');
     assert.strictEqual(model.validateName('字'.repeat(40)), '');
+    assert.deepStrictEqual(model.renamePayload('  王佳興的美股  '), { name: '王佳興的美股' });
+    assert.strictEqual(model.renamePayload('   ').error, '請填頁面名稱');
+    assert.strictEqual(model.renamePayload('字'.repeat(41)).error, '頁面名稱最多 40 個字');
+    assert.strictEqual(Object.keys(model.renamePayload('新名字')).join(','), 'name');
     assert.strictEqual(model.validateMarket('hk'), '請選擇美股或台股');
     assert.strictEqual(model.validateNewPassword('short', 'short'), '編輯密碼至少要 8 個字元');
     assert.strictEqual(model.validateNewPassword('long-enough', 'other-pass'), '兩次輸入的密碼不一樣');
@@ -82,6 +86,8 @@ import('../lib/page-model.js').then(function (model) {
       apiKey: 'secret',
     }]);
     assert.deepStrictEqual(written, { holdings: [{ symbol: '2330', shares: 10, cost: 580 }] });
+    var named = model.holdingsWrite([{ symbol: '2330', shares: 1, cost: 580, name: '台積電' }]);
+    assert.strictEqual(named.holdings[0].name, undefined);
     var priced = model.holdingsWrite([{
       symbol: 'AAPL',
       shares: 2,

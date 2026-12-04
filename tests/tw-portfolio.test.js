@@ -258,6 +258,19 @@ test('三大法人、融資增減和盤中指數可以從公開 JSON 還原', fu
   assert.strictEqual(TwPrices.inTaiexSession(new Date('2026-12-04T01:00:00Z')), true);
   assert.strictEqual(TwPrices.inTaiexSession(new Date('2026-12-04T05:31:00Z')), false);
   assert.strictEqual(TwPrices.inTaiexSession(new Date('2026-12-06T02:00:00Z')), false);
+
+  var names = TwPrices.namesOnly({
+    '2330': { name: '台積電' },
+    '0050': { name: '  ' },
+    '9999': { name: '' },
+  });
+  assert.deepStrictEqual(names, { '2330': '台積電' });
+  var now = 1_700_000_000_000;
+  var packed = TwPrices.packNameCache(names, now);
+  assert.deepStrictEqual(TwPrices.unpackNameCache(packed, now + 6 * 24 * 60 * 60 * 1000), names);
+  assert.strictEqual(TwPrices.unpackNameCache(packed, now + TwPrices.TW_NAME_CACHE_MS + 1), null);
+  assert.strictEqual(TwPrices.unpackNameCache('不是json', now), null);
+  assert.strictEqual(TwPrices.TW_NAME_CACHE_KEY, 'nwb.tw.names');
 });
 
 
