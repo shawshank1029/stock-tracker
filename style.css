@@ -974,3 +974,247 @@ body.share-view td.actions {
   box-shadow: var(--shadow);
   transform: translateX(-50%);
 }
+
+/* Next Warren Buffett 的頁面殼。輸入維持 16px，避免手機一點輸入框就放大。 */
+body.nwb .wrap.sheet {
+  width: min(720px, calc(100% - 32px));
+}
+
+body.nwb .site-header {
+  padding-top: calc(22px + env(safe-area-inset-top));
+}
+
+body.nwb main {
+  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+}
+
+body.nwb .brand-title {
+  font-size: clamp(1.55rem, 7vw, 2.15rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+body.nwb .brand-title a,
+body.nwb .brand-title a:visited {
+  color: #f6f1e6;
+  text-decoration: none;
+}
+
+body.nwb .brand-title a:hover { text-decoration: underline; }
+
+body.nwb .status:empty { display: none; }
+
+body.nwb .btn { min-height: 44px; }
+
+body.nwb .btn.primary { min-height: 48px; }
+
+body.nwb .home-actions { margin-top: 4px; }
+
+body.nwb .page-list,
+body.nwb .holding-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body.nwb .page-list a,
+body.nwb .page-list a:visited {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+
+body.nwb .page-link-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+body.nwb .badge {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+body.nwb .back-link { margin: 0 0 8px; }
+
+body.nwb .page-kicker { margin: 0; }
+
+body.nwb #opened-name {
+  margin: 8px 0 0;
+  font-size: clamp(1.4rem, 5vw, 2rem);
+  overflow-wrap: anywhere;
+}
+
+body.nwb .banner {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+}
+
+body.nwb .banner.read {
+  background: #f4efe4;
+  color: var(--ink);
+}
+
+body.nwb .banner.edit {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+body.nwb .panel { padding: 16px; margin-top: 12px; }
+
+body.nwb .panel h3 { margin: 0 0 8px; }
+
+body.nwb .notice { padding: 16px; }
+
+body.nwb .callout {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid #efd7b0;
+  border-radius: 12px;
+  background: #fff6e8;
+}
+
+body.nwb .callout a { overflow-wrap: anywhere; }
+
+body.nwb fieldset.market-field { margin-top: 14px; }
+
+body.nwb fieldset.market-field legend { font-weight: 700; }
+
+body.nwb .market-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+body.nwb fieldset.market-field label.market-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  font-weight: 700;
+}
+
+body.nwb .market-choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+body.nwb .market-choice input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+
+body.nwb input[type="text"],
+body.nwb input[type="password"],
+body.nwb input[type="number"],
+body.nwb textarea {
+  font-size: 16px;
+  min-height: 48px;
+}
+
+body.nwb textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+body.nwb .holding-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+body.nwb .holding-list p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+body.nwb .holding-list .btn { flex: 0 0 auto; }
+
+body.nwb .holding-fields {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  body.nwb .wrap.sheet { width: calc(100% - 20px); }
+
+  body.nwb #create-open,
+  body.nwb .home-actions .btn { width: 100%; }
+
+  body.nwb dialog {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    overflow: hidden;
+    border-radius: 18px 18px 0 0;
+  }
+
+  body.nwb dialog form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 92dvh;
+    overflow: hidden;
+    padding: 0;
+  }
+
+  body.nwb dialog .dialog-scroll {
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 20px 8px;
+  }
+
+  /* 欄位很多時，取消和建立仍留在拇指碰得到的地方。 */
+  body.nwb dialog .dialog-actions {
+    flex: 0 0 auto;
+    justify-content: stretch;
+    margin: 0;
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  body.nwb .dialog-actions .btn {
+    flex: 1 1 8rem;
+    min-height: 48px;
+  }
+}

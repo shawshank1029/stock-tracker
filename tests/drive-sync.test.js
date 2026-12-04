@@ -274,11 +274,13 @@ test('雲端硬碟範圍只有 appDataFolder', function () {
 });
 
 test('說明有寫到測試模式', function () {
+  var source = fs.readFileSync(path.join(__dirname, '../config.js'), 'utf8');
+  assert.ok(source.indexOf('測試') !== -1);
+  assert.ok(source.indexOf('測試使用者') !== -1);
+  assert.ok(source.indexOf(CLIENT_ID) !== -1);
+  assert.ok(source.indexOf('stock-tracker-516308') !== -1);
   var readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
-  assert.ok(readme.indexOf('測試') !== -1);
-  assert.ok(readme.indexOf('測試使用者') !== -1);
-  assert.ok(readme.indexOf(CLIENT_ID) !== -1);
-  assert.ok(readme.indexOf('stock-tracker-516308') !== -1);
+  assert.ok(readme.indexOf('不使用 Google 登入') !== -1);
 });
 
 test('衝突時留較新的修改，空白清單不會蓋掉雲端', function () {
