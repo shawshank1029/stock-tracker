@@ -39,11 +39,13 @@
     var map = {};
     var order = [];
     points.forEach(function (point) {
-      if (!point || !point.date) return;
-      if (!map[point.date]) order.push(point.date);
-      map[point.date] = point;
+      if (!point) return;
+      var key = Number.isFinite(point.time) ? String(point.time) : point.date;
+      if (!key) return;
+      if (!map[key]) order.push(key);
+      map[key] = point;
     });
-    return order.map(function (date) { return map[date]; });
+    return order.map(function (key) { return map[key]; });
   }
 
   function formatVolume(value) {
@@ -70,7 +72,8 @@
       };
 
     try {
-      var priceChart = LightweightCharts.createChart(container, {
+        var wheelZoom = !options || options.wheelZoom !== false;
+        var priceChart = LightweightCharts.createChart(container, {
         autoSize: true,
         layout: {
           background: { type: 'solid', color: '#fffaf2' },
@@ -84,6 +87,17 @@
         rightPriceScale: { borderColor: '#e4d8c6' },
         timeScale: { borderColor: '#e4d8c6' },
         crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        handleScroll: {
+          mouseWheel: wheelZoom,
+          pressedMouseMove: true,
+          horzTouchDrag: true,
+          vertTouchDrag: false,
+        },
+        handleScale: {
+          mouseWheel: wheelZoom,
+          pinch: true,
+          axisPressedMouseMove: true,
+        },
         localization: {
           locale: 'zh-TW',
           priceFormatter: formatPrice,
@@ -103,7 +117,7 @@
         });
         priceSeries.setData(bars.map(function (point) {
           return {
-            time: point.date,
+            time: Number.isFinite(point.time) ? point.time : point.date,
             open: point.open,
             high: point.high,
             low: point.low,
@@ -113,7 +127,7 @@
       } else {
         priceSeries = priceChart.addLineSeries({ color: '#1c3b32', lineWidth: 2 });
         priceSeries.setData(bars.map(function (point) {
-          return { time: point.date, value: point.close };
+          return { time: Number.isFinite(point.time) ? point.time : point.date, value: point.close };
         }));
       }
       priceSeries.priceScale().applyOptions({
@@ -135,7 +149,7 @@
           var rising = point.close >= point.open;
           var shares = Number.isFinite(point.volume) ? point.volume : 0;
           return {
-            time: point.date,
+            time: Number.isFinite(point.time) ? point.time : point.date,
             value: shares,
             color: withAlpha(rising ? up : down, 0.45),
           };
@@ -144,7 +158,14 @@
           scaleMargins: { top: 0.78, bottom: 0 },
         });
       }
-      priceChart.timeScale().fitContent();
+      if (options && options.visibleRange && options.visibleRange.from && options.visibleRange.to) {
+        priceChart.timeScale().setVisibleRange({
+          from: options.visibleRange.from,
+          to: options.visibleRange.to,
+        });
+      } else {
+        priceChart.timeScale().fitContent();
+      }
       return true;
     } catch (error) {
       clear(slot);

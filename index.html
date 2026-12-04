@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261204-3">
+  <link rel="stylesheet" href="style.css?v=20261204-4">
 </head>
 <body class="nwb">
   <header class="site-header">
@@ -155,6 +155,16 @@
           </section>
         </section>
 
+        <section id="tw-flow" class="panel" hidden>
+          <h3>三大法人買賣超</h3>
+          <p id="flow-date" class="hint"></p>
+          <ul id="flow-list" class="flow-list"></ul>
+          <h3>融資增減</h3>
+          <p id="margin-line" class="figure">—</p>
+          <p id="margin-date" class="hint"></p>
+          <p id="flow-status" class="hint" role="status"></p>
+        </section>
+
         <section class="panel" id="chart-panel" hidden>
           <div class="chart-head">
             <h3 id="chart-title">個股圖</h3>
@@ -172,6 +182,29 @@
       </div>
     </section>
   </main>
+
+  <section class="wrap sheet site-extras" aria-label="其他">
+    <section class="panel">
+      <h2>Facebook</h2>
+      <div class="fb-frame">
+        <iframe
+          title="DieWithoutBang 的 Facebook 動態"
+          src="https://www.facebook.com/plugins/page.php?href=https%3A%2F%2Fwww.facebook.com%2FDieWithoutBang&tabs=timeline&width=500&height=420&small_header=true&adapt_container_width=true&hide_cover=false&show_facepile=false"
+          loading="lazy"
+          scrolling="no"
+          allow="encrypted-media; clipboard-write"></iframe>
+      </div>
+      <p class="hint"><a href="https://www.facebook.com/DieWithoutBang" target="_blank" rel="noopener noreferrer">若這裡沒有顯示動態，請到 Facebook 頁面 DieWithoutBang</a></p>
+    </section>
+    <section class="panel coin-card">
+      <h2>Up or Down</h2>
+      <iframe
+        title="Up or Down 丟硬幣"
+        src="https://flip-a-coin.com/widget/coin/?coin=fcc-up-or-down&theme=light&bg=transparent"
+        loading="lazy"></iframe>
+      <p class="hint"><a href="https://flip-a-coin.com/fcc-up-or-down/bg-white/" target="_blank" rel="noopener noreferrer">在 flip-a-coin.com 打開</a></p>
+    </section>
+  </section>
 
   <dialog id="create-dialog" aria-labelledby="create-title">
     <form id="create-form" novalidate>
@@ -297,11 +330,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js?v=20261204-3"></script>
-  <script src="prices.js?v=20261204-3"></script>
-  <script src="chart-view.js?v=20261204-3"></script>
-  <script src="tw/holdings.js?v=20261204-3"></script>
-  <script src="tw/prices.js?v=20261204-3"></script>
-  <script type="module" src="lib/site.js?v=20261204-3"></script>
+  <script src="portfolio.js?v=20261204-4"></script>
+  <script src="prices.js?v=20261204-4"></script>
+  <script src="chart-view.js?v=20261204-4"></script>
+  <script src="tw/holdings.js?v=20261204-4"></script>
+  <script src="tw/prices.js?v=20261204-4"></script>
+  <script type="module" src="lib/site.js?v=20261204-4"></script>
 </body>
 </html>

@@ -208,8 +208,56 @@ test('台北日期用 Asia/Taipei，不跟電腦時區走', function () {
   assert.strictEqual(TwPrices.rocToIso('115/11/02'), '2026-11-02');
 });
 
-test('分享連結已改由頁面網址取代', function () {
-  assert.strictEqual(typeof TwHoldings.holdingsToCsv, 'function');
+test('三大法人、融資增減和盤中指數可以從公開 JSON 還原', function () {
+  var inst = TwPrices.parseInstitutional({
+    stat: 'OK',
+    date: '20261204',
+    data: [
+      ['自營商(自行買賣)', '1', '2', '-10'],
+      ['自營商(避險)', '1', '2', '-5'],
+      ['投信', '1', '2', '7'],
+      ['外資及陸資(不含外資自營商)', '1', '2', '-20'],
+      ['外資自營商', '1', '2', '3'],
+    ],
+  });
+  assert.strictEqual(inst.foreign, -17);
+  assert.strictEqual(inst.trust, 7);
+  assert.strictEqual(inst.dealer, -15);
+
+  var margin = TwPrices.parseMarginChange({
+    stat: 'OK',
+    date: '20261203',
+    tables: [{
+      fields: ['項目', '買進', '賣出', '現金(券)償還', '前日餘額', '今日餘額'],
+      data: [['融資(交易單位)', '1', '2', '3', '100', '80']],
+    }],
+  });
+  assert.strictEqual(margin.change, -20);
+  assert.strictEqual(margin.balance, 80);
+
+  var intra = TwPrices.parseIntradayIndex({
+    stat: 'OK',
+    date: '20261203',
+    fields: ['時間', '發行量加權股價指數'],
+    data: [
+      ['08:59:55', '1'],
+      ['09:00:00', '10'],
+      ['09:00:05', '11'],
+      ['09:01:00', '12'],
+      ['13:30:00', '13'],
+      ['13:30:05', '14'],
+    ],
+  });
+  var minutes = TwPrices.downsampleIntraday(intra.points, '20261203');
+  assert.deepStrictEqual(minutes.map(function (point) { return point.date; }), ['09:00', '09:01', '13:30']);
+  assert.strictEqual(minutes[0].close, 11);
+  var bounds = TwPrices.intradayBounds('20261203');
+  assert.strictEqual(bounds.from, minutes[0].time);
+  assert.ok(bounds.to > bounds.from);
+  assert.strictEqual(TwPrices.shiftYyyymmdd('20261201', -1), '20261130');
+  assert.strictEqual(TwPrices.inTaiexSession(new Date('2026-12-04T01:00:00Z')), true);
+  assert.strictEqual(TwPrices.inTaiexSession(new Date('2026-12-04T05:31:00Z')), false);
+  assert.strictEqual(TwPrices.inTaiexSession(new Date('2026-12-06T02:00:00Z')), false);
 });
 
 
