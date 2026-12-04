@@ -475,6 +475,9 @@ dialog {
   box-shadow: 0 24px 80px rgba(40, 24, 10, 0.28);
 }
 
+/* 沒有 open 的對話框必須藏起來。手機樣式若對 dialog 設 display，不能蓋過這條。 */
+dialog:not([open]) { display: none !important; }
+
 dialog::backdrop { background: rgba(36, 24, 16, 0.48); }
 
 dialog form { padding: 20px; }
@@ -1210,14 +1213,18 @@ body.nwb .holding-fields {
   body.nwb .home-actions .btn { width: 100%; }
 
   body.nwb dialog {
-    display: flex;
-    flex-direction: column;
     width: 100vw;
     max-width: 100vw;
     max-height: 92dvh;
     margin: auto 0 0;
     overflow: hidden;
     border-radius: 18px 18px 0 0;
+  }
+
+  /* 只在打開時改成直向排列。關掉時不能蓋過 dialog:not([open]) 的 display:none。 */
+  body.nwb dialog[open] {
+    display: flex;
+    flex-direction: column;
   }
 
   body.nwb dialog form {
