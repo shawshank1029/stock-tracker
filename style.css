@@ -1206,6 +1206,22 @@ body.nwb td.ticker .ticker-name {
   font-weight: 500;
 }
 
+#shot-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+#shot-table th,
+#shot-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+#shot-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
 @media (max-width: 600px) {
   body.nwb td.ticker .ticker-name {
     display: block;

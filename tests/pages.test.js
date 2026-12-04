@@ -47,6 +47,10 @@ test('網站標題是 Next Warren Buffett，文案是繁體中文頁面', functi
   assert.ok(html.indexOf('id="opened-name"') !== -1);
   assert.ok(html.indexOf('class="dialog-scroll"') !== -1);
   assert.ok(html.indexOf('https://twelvedata.com/') !== -1);
+  assert.ok(html.indexOf('https://aistudio.google.com/apikey') !== -1);
+  assert.ok(html.indexOf('上傳對帳單截圖') !== -1);
+  assert.ok(html.indexOf('id="shot-dialog"') !== -1);
+  assert.ok(html.indexOf('accept="image/*"') !== -1);
   assert.ok(html.indexOf('name="viewport"') !== -1);
   assert.ok(html.indexOf('class="nwb"') !== -1);
 });
@@ -96,6 +100,9 @@ test('建立頁面把雜湊寫進 private/auth，持股寫入不含金鑰', func
   assert.ok(saveFn.indexOf('updateDoc') !== -1);
   assert.strictEqual(saveFn.indexOf('localStorage'), -1);
   assert.strictEqual(saveFn.indexOf('twelve'), -1);
+  assert.strictEqual(saveFn.indexOf('gemini'), -1);
+  assert.ok(site.indexOf('readGeminiKey(localStorage') !== -1);
+  assert.ok(site.indexOf('writeGeminiKey(localStorage') !== -1);
   assert.strictEqual(site.indexOf('localStorage.setItem'), -1);
   assert.strictEqual(site.indexOf('sessionStorage'), -1);
   assert.strictEqual(site.indexOf('innerHTML'), -1);
