@@ -46,9 +46,11 @@ test('頁面可讀，密碼文件不可讀，編輯解鎖不能被列出', funct
   assert.ok(rules.indexOf('allow get, list: if isAnonymous();') !== -1);
   assert.ok(rules.indexOf('match /private/{docId}') !== -1);
   assert.ok(rules.indexOf('allow read: if false;') !== -1);
-  assert.ok(rules.indexOf('allow update, delete: if false;') !== -1);
+  assert.ok(rules.indexOf('allow update: if false;') !== -1);
+  assert.ok(rules.indexOf('allow delete: if docId == \'auth\' && isCurrentEditor(pageId);') !== -1);
   assert.ok(rules.indexOf('match /editors/{editorId}') !== -1);
-  assert.ok(rules.indexOf('allow list: if false;') !== -1);
+  assert.ok(rules.indexOf('allow list: if isCurrentEditor(pageId);') !== -1);
+  assert.ok(rules.indexOf('match /series/{symbolId}') !== -1);
   assert.ok(rules.indexOf('/private/auth') !== -1);
 });
 
@@ -57,6 +59,7 @@ test('解鎖要雜湊相等，改頁面還要這份雜湊仍然有效', function
   assert.ok(rules.indexOf('get(editorPath(pageId)).data.hash == get(authPath(pageId)).data.hash') !== -1);
   assert.ok(rules.indexOf('function isCurrentEditor(pageId)') !== -1);
   assert.ok(rules.indexOf('allow update: if isCurrentEditor(pageId)') !== -1);
+  assert.ok(rules.indexOf('allow delete: if isCurrentEditor(pageId)') !== -1);
   assert.ok(rules.indexOf('request.auth.uid == editorId') !== -1);
   assert.ok(rules.indexOf("data.market == 'us' || data.market == 'tw'") !== -1 || rules.indexOf("market == 'us' || market == 'tw'") !== -1);
 });

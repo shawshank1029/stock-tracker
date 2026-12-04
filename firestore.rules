@@ -9,6 +9,8 @@ rules_version = '2';
 //   寫入時送來的 hash 必須等於 private/auth 的 hash。
 // 修改頁面時，必須已有 editors/{自己的 uid}，而且那份 hash 仍等於目前的密碼雜湊。
 // 因此主人在主控台換掉 hash 之後，舊瀏覽器即使忘了刪 editors 也寫不進去。
+// 已解鎖的編輯者可以刪除整頁，並一併刪掉 private/auth、editors 和走勢 series。
+// series 給所有人讀，裡面是編輯者上次查到的日線，唯讀的人不用金鑰也看得到圖。
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAnonymous() {
@@ -46,6 +48,15 @@ service cloud.firestore {
 
     function validHoldings(holdings) {
       return holdings is list && holdings.size() <= 30;
+    }
+
+    function validSeries(data) {
+      return data.keys().hasOnly(['points', 'day'])
+        && data.points is list
+        && data.points.size() > 0
+        && data.points.size() <= 400
+        && data.day is string
+        && data.day.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
     function pageShape(data) {
@@ -95,10 +106,12 @@ service cloud.firestore {
         && validName(request.resource.data.name)
         && request.resource.data.updatedAt == request.time;
 
-      // 密碼文件還沒寫入時，建立者可以刪掉這筆半成品。密碼一旦寫入，客戶端不能刪頁。
-      allow delete: if isAnonymous()
-        && resource.data.ownerUid == request.auth.uid
-        && !exists(authPath(pageId));
+      // 半成品（密碼還沒寫入）仍可由建立者刪掉。
+      // 密碼寫入之後，只有目前仍對得上雜湊的編輯者能刪整頁。
+      allow delete: if isCurrentEditor(pageId)
+        || (isAnonymous()
+          && resource.data.ownerUid == request.auth.uid
+          && !exists(authPath(pageId)));
 
       match /private/{docId} {
         allow read: if false;
@@ -106,13 +119,14 @@ service cloud.firestore {
           && isPageOwner(pageId)
           && request.resource.data.keys().hasOnly(['hash'])
           && validHash(request.resource.data.hash);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if docId == 'auth' && isCurrentEditor(pageId);
       }
 
       match /editors/{editorId} {
-        // 不能列出別人的解鎖紀錄，否則密碼雜湊會被讀走。
+        // 一般人不能列出別人的解鎖紀錄。刪整頁時，編輯者需要列出才能逐筆刪掉。
         allow get: if isAnonymous() && request.auth.uid == editorId;
-        allow list: if false;
+        allow list: if isCurrentEditor(pageId);
         allow create, update: if isAnonymous()
           && request.auth.uid == editorId
           && exists(authPath(pageId))
@@ -120,7 +134,15 @@ service cloud.firestore {
           && validHash(request.resource.data.hash)
           && request.resource.data.hash == get(authPath(pageId)).data.hash
           && request.resource.data.unlockedAt == request.time;
-        allow delete: if isAnonymous() && request.auth.uid == editorId;
+        allow delete: if isAnonymous()
+          && (request.auth.uid == editorId || isCurrentEditor(pageId));
+      }
+
+      // 日線走勢。唯讀的人讀得到編輯者存下的圖，但不能改。
+      match /series/{symbolId} {
+        allow get, list: if isAnonymous();
+        allow create, update: if isCurrentEditor(pageId) && validSeries(request.resource.data);
+        allow delete: if isCurrentEditor(pageId);
       }
     }
   }
