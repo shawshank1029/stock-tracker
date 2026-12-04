@@ -5,6 +5,8 @@
 'use strict';
 
 var assert = require('assert');
+var Portfolio = require('../portfolio.js');
+var TwHoldings = require('../tw/holdings.js');
 
 var passed = 0;
 var failed = 0;
@@ -357,6 +359,82 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.strictEqual(keys.length, 1);
     assert.strictEqual(keys[0].indexOf('secret-key-value'), -1);
     assert.ok(keys[0].indexOf(shot.MODEL_CACHE_PREFIX) === 0);
+  });
+
+  test('截圖對照現有持股，沿用 CSV 的加權和減碼', function () {
+    var existing = [
+      { ticker: 'AAPL', shares: 10, avgCost: 100 },
+      { ticker: '2330', shares: 10, avgCost: 100 },
+    ];
+    var rows = [
+      { symbol: 'AAPL', side: 'buy', shares: 10, price: 200 },
+      { symbol: 'AAPL', side: 'sell', shares: 4, price: 999 },
+      { symbol: 'MSFT', side: 'buy', shares: 2, price: 50 },
+      { symbol: 'NVDA', side: 'sell', shares: 5, price: 1 },
+    ];
+    var compared = shot.compareTrades(existing, rows, Portfolio.planImport);
+    assert.strictEqual(compared[0].originalText, '10 股 / 100');
+    assert.strictEqual(compared[0].mergedText, '16 股 / 150');
+    assert.strictEqual(compared[0].warning, '');
+    assert.strictEqual(compared[1].originalText, '—');
+    assert.strictEqual(compared[1].mergedText, '2 股 / 50');
+    assert.ok(compared[2].warning.indexOf('沒有持股可以賣出') !== -1);
+
+    var soldOut = shot.compareTrades(
+      [{ ticker: 'AAPL', shares: 10, avgCost: 100 }],
+      [{ symbol: 'AAPL', side: 'sell', shares: 10, price: 1 }],
+      Portfolio.planImport
+    );
+    assert.strictEqual(soldOut[0].mergedText, '將移除');
+
+    var tooMany = shot.compareTrades(
+      [{ ticker: 'AAPL', shares: 3, avgCost: 80 }],
+      [{ symbol: 'AAPL', side: 'sell', shares: 5, price: 1 }],
+      Portfolio.planImport
+    );
+    assert.ok(tooMany[0].warning.indexOf('要賣') !== -1);
+    assert.strictEqual(tooMany[0].originalText, '3 股 / 80');
+
+    var tw = shot.compareTrades(
+      [{ ticker: '2330', shares: 10, avgCost: 100 }],
+      [{ symbol: '2330', side: 'buy', shares: 10, price: 200 }],
+      TwHoldings.planImport
+    );
+    assert.strictEqual(tw[0].mergedText, '20 股 / 150');
+
+    var existing = [{ ticker: 'AAPL', shares: 10, avgCost: 100 }];
+    var trades = [
+      { symbol: 'AAPL', side: 'buy', shares: 10, price: 200 },
+      { symbol: 'MSFT', side: 'sell', shares: 1, price: 1 },
+      { symbol: 'NVDA', side: 'buy', shares: 2, price: 40 },
+    ];
+    var written = shot.planCheckedTrades(existing, trades, ['AAPL', 'NVDA'], Portfolio.planImport);
+    assert.strictEqual(written.error, null);
+    assert.deepStrictEqual(written.holdings.map(function (item) { return item.ticker; }), ['AAPL', 'NVDA']);
+    assert.strictEqual(written.holdings[0].shares, 20);
+    assert.strictEqual(written.holdings[0].avgCost, 150);
+    assert.strictEqual(written.holdings[1].shares, 2);
+    assert.strictEqual(written.holdings[1].avgCost, 40);
+    var skipped = shot.planCheckedTrades(existing, trades, ['MSFT'], Portfolio.planImport);
+    assert.ok(skipped.error.indexOf('沒有持股可以賣出') !== -1);
+    assert.strictEqual(skipped.holdings, null);
+    var cleared = shot.planCheckedTrades(
+      existing,
+      [{ symbol: 'AAPL', side: 'sell', shares: 10, price: 1 }],
+      ['AAPL'],
+      Portfolio.planImport
+    );
+    assert.strictEqual(cleared.error, null);
+    assert.strictEqual(cleared.holdings.length, 0);
+    var over = shot.planCheckedTrades(
+      [{ ticker: 'AAPL', shares: 3, avgCost: 80 }],
+      [{ symbol: 'AAPL', side: 'sell', shares: 5, price: 1 }],
+      ['AAPL'],
+      Portfolio.planImport
+    );
+    assert.ok(over.error.indexOf('要賣') !== -1);
+    assert.strictEqual(over.holdings, null);
+    assert.strictEqual(shot.planCheckedTrades(existing, trades, [], Portfolio.planImport).error, '請勾選要寫入的代號。');
   });
 
   console.log('');

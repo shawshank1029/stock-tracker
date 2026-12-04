@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261205-5">
+  <link rel="stylesheet" href="style.css?v=20261205-6">
 </head>
 <body class="nwb">
   <header class="site-header">
@@ -348,7 +348,7 @@
     <form id="shot-form" novalidate>
       <div class="dialog-scroll">
         <h2 id="shot-title">對帳單截圖</h2>
-        <p class="hint">這只是預覽，不會改這一頁的持股。截圖會送給 Google，請先裁掉帳號和姓名。</p>
+        <p class="hint">勾選要寫入的代號。按「確認寫入」才會改這一頁的持股。截圖會送給 Google，請先裁掉帳號和姓名。</p>
         <p id="shot-status" class="hint" role="status"></p>
         <p id="shot-error" class="form-error trouble" role="alert"></p>
         <div class="table-scroll">
@@ -365,9 +365,11 @@
             <tbody id="shot-body"></tbody>
           </table>
         </div>
+        <div id="shot-compare" class="shot-compare" hidden></div>
       </div>
       <div class="dialog-actions">
         <button type="button" class="btn" id="shot-close">關閉</button>
+        <button type="button" class="btn primary" id="shot-save" hidden>確認寫入</button>
       </div>
     </form>
   </dialog>
@@ -406,11 +408,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js?v=20261205-5"></script>
-  <script src="prices.js?v=20261205-5"></script>
-  <script src="chart-view.js?v=20261205-5"></script>
-  <script src="tw/holdings.js?v=20261205-5"></script>
-  <script src="tw/prices.js?v=20261205-5"></script>
-  <script type="module" src="lib/site.js?v=20261205-5"></script>
+  <script src="portfolio.js?v=20261205-6"></script>
+  <script src="prices.js?v=20261205-6"></script>
+  <script src="chart-view.js?v=20261205-6"></script>
+  <script src="tw/holdings.js?v=20261205-6"></script>
+  <script src="tw/prices.js?v=20261205-6"></script>
+  <script type="module" src="lib/site.js?v=20261205-6"></script>
 </body>
 </html>
