@@ -143,7 +143,7 @@
   }
 
   function csvTemplate() {
-    return '\uFEFF代號,股數,成本\r\n';
+    return '\uFEFF代號,股數,成本\r\n# 正數股數是買進，負數是賣出。同一代號會自動加權合併。成本是每股價格，不含手續費和稅。\r\n';
   }
 
   function formatCsvNumber(value, digits) {
@@ -273,6 +273,14 @@
     return { value: n, error: null };
   }
 
+  function parseShareCount(raw) {
+    if (raw == null || String(raw).trim() === '') return { value: null, side: null, error: '股數不能空白。' };
+    var n = Number(String(raw).replace(/[,，]/g, '').trim());
+    if (!Number.isFinite(n)) return { value: null, side: null, error: '股數必須是數字。' };
+    if (n === 0) return { value: null, side: null, error: '股數必須大於 0。' };
+    return { value: Math.abs(n), side: n < 0 ? 'sell' : 'buy', error: null };
+  }
+
   function validateImportRow(record) {
     var cells = record.cells;
     var errors = [];
@@ -280,12 +288,11 @@
     var ticker = normalizeCode(cells[0] || '');
     var symbolError = codeError(ticker);
     if (symbolError) errors.push(symbolError);
-    var sharesParsed = parsePositiveNumber(cells[1], '股數');
-    var costParsed = parseNonNegativeNumber(cells[2], '成本');
+    var sharesParsed = parseShareCount(cells[1]);
     if (sharesParsed.error) errors.push(sharesParsed.error);
-    if (costParsed.error) errors.push(costParsed.error);
 
     var shares = null;
+    var side = sharesParsed.side;
     var cost = null;
     var avgCost = null;
     if (!sharesParsed.error) {
@@ -293,11 +300,19 @@
       if (shares <= 0) {
         errors.push('股數必須大於 0。');
         shares = null;
+        side = null;
       }
     }
-    if (!costParsed.error) cost = costParsed.value;
-    if (cells.length === 3 && !symbolError && shares != null && cost != null) {
-      avgCost = roundMoney(cost);
+    if (side === 'sell') {
+      if (String(cells[2] || '').trim() !== '') {
+        var sellCost = parseNonNegativeNumber(cells[2], '成本');
+        if (sellCost.error) errors.push(sellCost.error);
+      }
+    } else {
+      var costParsed = parseNonNegativeNumber(cells[2], '成本');
+      if (costParsed.error) errors.push(costParsed.error);
+      if (!costParsed.error) cost = costParsed.value;
+      if (cells.length === 3 && !symbolError && shares != null && cost != null) avgCost = roundMoney(cost);
     }
     return {
       line: record.line,
@@ -305,21 +320,9 @@
       shares: shares,
       cost: cost,
       avgCost: avgCost,
+      side: side || 'buy',
       errors: errors,
     };
-  }
-
-  function markDuplicates(rows) {
-    var seen = {};
-    rows.forEach(function (row) {
-      if (!row.ticker || row.errors.length > 0) return;
-      if (seen[row.ticker]) {
-        row.errors.push('這個代號在檔案裡重複了，請合併成一列。');
-        row.avgCost = null;
-      } else {
-        seen[row.ticker] = true;
-      }
-    });
   }
 
   function prepareImport(text) {
@@ -329,38 +332,116 @@
     }
     var body = records;
     if (isHeaderRow(records[0].cells)) body = records.slice(1);
+    body = body.filter(function (record) {
+      return String(record.cells[0] || '').trim().charAt(0) !== '#';
+    });
     if (body.length === 0) return { error: '只有標題列，還沒有持股資料。', rows: [] };
-    var rows = body.map(validateImportRow);
-    markDuplicates(rows);
-    return { error: null, rows: rows };
+    return { error: null, rows: body.map(validateImportRow) };
+  }
+
+  function groupImportRows(rows) {
+    var order = [];
+    var map = {};
+    (rows || []).forEach(function (row) {
+      if (!row || !Array.isArray(row.errors) || row.errors.length > 0 || row.shares == null) return;
+      if (row.side !== 'sell' && row.avgCost == null) return;
+      if (!map[row.ticker]) {
+        map[row.ticker] = { ticker: row.ticker, buyShares: 0, buyCost: 0, sell: 0 };
+        order.push(map[row.ticker]);
+      }
+      var bucket = map[row.ticker];
+      var shares = roundShares(Math.abs(row.shares));
+      if (row.side === 'sell') bucket.sell = roundShares(bucket.sell + shares);
+      else {
+        bucket.buyShares = roundShares(bucket.buyShares + shares);
+        bucket.buyCost += shares * Number(row.avgCost);
+      }
+    });
+    return order;
+  }
+
+  function findHolding(list, ticker) {
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].ticker === ticker) return i;
+    }
+    return -1;
+  }
+
+  function mergeIncoming(existing, rows, mode) {
+    if (mode !== 'merge' && mode !== 'replace') throw new Error('請選擇合併或取代。');
+    var groups = groupImportRows(rows);
+    if (mode === 'replace') {
+      var replaced = [];
+      var replaceNotes = [];
+      groups.forEach(function (group) {
+        if (group.sell > 0) {
+          throw new Error(group.ticker + ' 在取代模式不能用負股數。負數代表賣出，請改用合併。這次沒有匯入。');
+        }
+        if (group.buyShares <= 0) return;
+        var avg = roundMoney(group.buyCost / group.buyShares);
+        var created = createHolding(group.ticker, group.buyShares, avg);
+        replaced.push(created);
+        replaceNotes.push({ ticker: group.ticker, shares: created.shares, avgCost: created.avgCost });
+      });
+      return { holdings: replaced, notes: replaceNotes };
+    }
+    var result = (existing || []).map(function (item) {
+      return { id: item.id, ticker: item.ticker, shares: item.shares, avgCost: item.avgCost };
+    });
+    var notes = [];
+    groups.forEach(function (group) {
+      var index = findHolding(result, group.ticker);
+      var holding = index === -1 ? null : result[index];
+      if (group.buyShares > 0) {
+        var avgBuy = roundMoney(group.buyCost / group.buyShares);
+        if (!holding) {
+          holding = createHolding(group.ticker, group.buyShares, avgBuy);
+          result.push(holding);
+          index = result.length - 1;
+        } else {
+          holding = applyBuy(holding, group.buyShares, avgBuy);
+          result[index] = holding;
+        }
+      }
+      if (group.sell > 0) {
+        if (!holding) throw new Error(group.ticker + ' 沒有持股可以賣出。這次沒有匯入。');
+        var held = roundShares(holding.shares);
+        var sold = roundShares(group.sell);
+        if (sold > held) {
+          throw new Error(group.ticker + ' 要賣 ' + formatCsvNumber(sold, 6) + ' 股，但只有 ' + formatCsvNumber(held, 6) + ' 股。這次沒有匯入。');
+        }
+        var keptCost = holding.avgCost;
+        var outcome = applySell(holding, sold);
+        if (outcome.removed) {
+          result.splice(index, 1);
+          notes.push({ ticker: group.ticker, shares: 0, avgCost: keptCost });
+          return;
+        }
+        holding = outcome.holding;
+        result[index] = holding;
+      }
+      notes.push({ ticker: group.ticker, shares: holding.shares, avgCost: holding.avgCost });
+    });
+    return { holdings: result, notes: notes };
   }
 
   function importHoldings(existing, rows, mode) {
-    if (mode !== 'merge' && mode !== 'replace') throw new Error('請選擇合併或取代。');
-    var incoming = rows.filter(function (row) {
-      return row && Array.isArray(row.errors) && row.errors.length === 0 &&
-        row.shares != null && row.avgCost != null;
-    });
-    if (mode === 'replace') {
-      return incoming.map(function (row) {
-        return createHolding(row.ticker, row.shares, row.avgCost);
-      });
+    return mergeIncoming(existing, rows, mode).holdings;
+  }
+
+  function planImport(existing, rows, mode) {
+    try {
+      var planned = mergeIncoming(existing, rows, mode);
+      return {
+        error: null,
+        holdings: planned.holdings,
+        summary: planned.notes.map(function (note) {
+          return note.ticker + ' 將合併為 ' + formatCsvNumber(note.shares, 6) + ' 股、平均成本 ' + formatCsvNumber(note.avgCost, 4);
+        }),
+      };
+    } catch (error) {
+      return { error: error.message || '沒有匯入。', holdings: null, summary: [] };
     }
-    var result = existing.map(function (item) {
-      return { id: item.id, ticker: item.ticker, shares: item.shares, avgCost: item.avgCost };
-    });
-    incoming.forEach(function (row) {
-      var index = -1;
-      for (var i = 0; i < result.length; i += 1) {
-        if (result[i].ticker === row.ticker) {
-          index = i;
-          break;
-        }
-      }
-      if (index === -1) result.push(createHolding(row.ticker, row.shares, row.avgCost));
-      else result[index] = applyBuy(result[index], row.shares, row.avgCost);
-    });
-    return result;
   }
 
   return {
@@ -376,5 +457,6 @@
     holdingsToCsv: holdingsToCsv,
     prepareImport: prepareImport,
     importHoldings: importHoldings,
+    planImport: planImport,
   };
 });

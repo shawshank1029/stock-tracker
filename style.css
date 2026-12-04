@@ -1234,7 +1234,14 @@ body.nwb td.ticker .ticker-name {
   vertical-align: top;
 }
 
-#shot-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#shot-table select,
+#shot-table input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+
+#shot-table select.loss { color: var(--down); font-weight: 700; }
 
 @media (max-width: 600px) {
   body.nwb td.ticker .ticker-name {

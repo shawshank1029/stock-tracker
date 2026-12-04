@@ -192,7 +192,7 @@
 
   // Excel 在繁體中文環境要看到正確中文，CSV 需要 UTF-8 BOM，換行用 CRLF。
   function csvTemplate() {
-    return '\uFEFF代號,股數,成本\r\n';
+    return '\uFEFF代號,股數,成本\r\n# 正數股數是買進，負數是賣出。同一代號會自動加權合併。成本是每股價格，不含手續費和稅。\r\n';
   }
 
   // 頁面上的文字框用一般換行、不加 BOM，方便在手機上閱讀和貼上。
@@ -358,6 +358,16 @@
     return { value: n, error: null };
   }
 
+  function parseShareCount(raw) {
+    if (raw == null || String(raw).trim() === '') {
+      return { value: null, side: null, error: '股數不能空白。' };
+    }
+    var n = Number(String(raw).replace(/[,，]/g, '').trim());
+    if (!Number.isFinite(n)) return { value: null, side: null, error: '股數必須是數字。' };
+    if (n === 0) return { value: null, side: null, error: '股數必須大於 0。' };
+    return { value: Math.abs(n), side: n < 0 ? 'sell' : 'buy', error: null };
+  }
+
   function validateImportRow(record, costMode) {
     var cells = record.cells;
     var errors = [];
@@ -367,12 +377,11 @@
     var symbolError = tickerError(ticker);
     if (symbolError) errors.push(symbolError);
 
-    var sharesParsed = parsePositiveNumber(cells[1], '股數');
-    var costParsed = parseNonNegativeNumber(cells[2], '成本');
+    var sharesParsed = parseShareCount(cells[1]);
     if (sharesParsed.error) errors.push(sharesParsed.error);
-    if (costParsed.error) errors.push(costParsed.error);
 
     var shares = null;
+    var side = sharesParsed.side;
     var cost = null;
     var avgCost = null;
 
@@ -381,13 +390,22 @@
       if (shares <= 0) {
         errors.push('股數必須大於 0。');
         shares = null;
+        side = null;
       }
     }
-    if (!costParsed.error) cost = costParsed.value;
 
-    // 只有三欄都說得通時，才換算每股成本。有問題的列會在預覽被標出來，不會匯入。
-    if (cells.length === 3 && !symbolError && shares != null && cost != null) {
-      avgCost = costMode === 'total' ? roundMoney(cost / shares) : roundMoney(cost);
+    if (side === 'sell') {
+      if (String(cells[2] || '').trim() !== '') {
+        var sellCost = parseNonNegativeNumber(cells[2], '成本');
+        if (sellCost.error) errors.push(sellCost.error);
+      }
+    } else {
+      var costParsed = parseNonNegativeNumber(cells[2], '成本');
+      if (costParsed.error) errors.push(costParsed.error);
+      if (!costParsed.error) cost = costParsed.value;
+      if (cells.length === 3 && !symbolError && shares != null && cost != null) {
+        avgCost = costMode === 'total' ? roundMoney(cost / shares) : roundMoney(cost);
+      }
     }
 
     return {
@@ -396,24 +414,11 @@
       shares: shares,
       cost: cost,
       avgCost: avgCost,
+      side: side || 'buy',
       errors: errors,
     };
   }
 
-  function markDuplicates(rows) {
-    var seen = {};
-    rows.forEach(function (row) {
-      if (!row.ticker || row.errors.length > 0) return;
-      if (seen[row.ticker]) {
-        row.errors.push('這個代號在檔案裡重複了，請合併成一列。');
-        row.avgCost = null;
-      } else {
-        seen[row.ticker] = true;
-      }
-    });
-  }
-
-  // costMode：'unit' 單位成本（每股），'total' 總成本（這筆一共花多少）。
   function prepareImport(text, costMode) {
     if (costMode !== 'unit' && costMode !== 'total') {
       throw new Error('成本模式必須是單位成本或總成本。');
@@ -426,59 +431,128 @@
 
     var body = records;
     if (isHeaderRow(records[0].cells)) body = records.slice(1);
+    body = body.filter(function (record) {
+      return String(record.cells[0] || '').trim().charAt(0) !== '#';
+    });
     if (body.length === 0) {
       return { error: '只有標題列，還沒有持股資料。', rows: [] };
     }
 
-    var rows = body.map(function (record) {
-      return validateImportRow(record, costMode);
-    });
-    markDuplicates(rows);
-    return { error: null, rows: rows };
+    return {
+      error: null,
+      rows: body.map(function (record) {
+        return validateImportRow(record, costMode);
+      }),
+    };
   }
 
-  // mode 為 merge：同代號用加碼的方式相加；新代號附加在後面。
-  // mode 為 replace：只留下這次檢查通過的列。
-  function importHoldings(existing, rows, mode) {
-    if (mode !== 'merge' && mode !== 'replace') {
-      throw new Error('請選擇合併或取代。');
-    }
-
-    var incoming = rows.filter(function (row) {
-      return row && Array.isArray(row.errors) && row.errors.length === 0 &&
-        row.shares != null && row.avgCost != null;
+  function groupImportRows(rows) {
+    var order = [];
+    var map = {};
+    (rows || []).forEach(function (row) {
+      if (!row || !Array.isArray(row.errors) || row.errors.length > 0 || row.shares == null) return;
+      if (row.side !== 'sell' && row.avgCost == null) return;
+      if (!map[row.ticker]) {
+        map[row.ticker] = { ticker: row.ticker, buyShares: 0, buyCost: 0, sell: 0 };
+        order.push(map[row.ticker]);
+      }
+      var bucket = map[row.ticker];
+      var shares = roundShares(Math.abs(row.shares));
+      if (row.side === 'sell') bucket.sell = roundShares(bucket.sell + shares);
+      else {
+        bucket.buyShares = roundShares(bucket.buyShares + shares);
+        bucket.buyCost += shares * Number(row.avgCost);
+      }
     });
+    return order;
+  }
+
+  function findHolding(list, ticker) {
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].ticker === ticker) return i;
+    }
+    return -1;
+  }
+
+  // 同一代號的買進先加權平均，再處理賣出。賣出不改均價，也不把手續費算進去。
+  // 賣超過持有時整份不匯入。
+  function mergeIncoming(existing, rows, mode) {
+    if (mode !== 'merge' && mode !== 'replace') throw new Error('請選擇合併或取代。');
+    var groups = groupImportRows(rows);
 
     if (mode === 'replace') {
-      return incoming.map(function (row) {
-        return createHolding(row.ticker, row.shares, row.avgCost);
+      var replaced = [];
+      var replaceNotes = [];
+      groups.forEach(function (group) {
+        if (group.sell > 0) {
+          throw new Error(group.ticker + ' 在取代模式不能用負股數。負數代表賣出，請改用合併。這次沒有匯入。');
+        }
+        if (group.buyShares <= 0) return;
+        var avg = roundMoney(group.buyCost / group.buyShares);
+        var created = createHolding(group.ticker, group.buyShares, avg);
+        replaced.push(created);
+        replaceNotes.push({ ticker: group.ticker, shares: created.shares, avgCost: created.avgCost });
       });
+      return { holdings: replaced, notes: replaceNotes };
     }
 
-    var result = existing.map(function (item) {
-      return {
-        id: item.id,
-        ticker: item.ticker,
-        shares: item.shares,
-        avgCost: item.avgCost,
-      };
+    var result = (existing || []).map(function (item) {
+      return { id: item.id, ticker: item.ticker, shares: item.shares, avgCost: item.avgCost };
     });
-
-    incoming.forEach(function (row) {
-      var index = -1;
-      for (var i = 0; i < result.length; i += 1) {
-        if (result[i].ticker === row.ticker) {
-          index = i;
-          break;
+    var notes = [];
+    groups.forEach(function (group) {
+      var index = findHolding(result, group.ticker);
+      var holding = index === -1 ? null : result[index];
+      if (group.buyShares > 0) {
+        var avgBuy = roundMoney(group.buyCost / group.buyShares);
+        if (!holding) {
+          holding = createHolding(group.ticker, group.buyShares, avgBuy);
+          result.push(holding);
+          index = result.length - 1;
+        } else {
+          holding = applyBuy(holding, group.buyShares, avgBuy);
+          result[index] = holding;
         }
       }
-      if (index === -1) {
-        result.push(createHolding(row.ticker, row.shares, row.avgCost));
-      } else {
-        result[index] = applyBuy(result[index], row.shares, row.avgCost);
+      if (group.sell > 0) {
+        if (!holding) throw new Error(group.ticker + ' 沒有持股可以賣出。這次沒有匯入。');
+        var held = roundShares(holding.shares);
+        var sold = roundShares(group.sell);
+        if (sold > held) {
+          throw new Error(group.ticker + ' 要賣 ' + formatCsvNumber(sold, 6) + ' 股，但只有 ' + formatCsvNumber(held, 6) + ' 股。這次沒有匯入。');
+        }
+        var keptCost = holding.avgCost;
+        var outcome = applySell(holding, sold);
+        if (outcome.removed) {
+          result.splice(index, 1);
+          notes.push({ ticker: group.ticker, shares: 0, avgCost: keptCost });
+          return;
+        }
+        holding = outcome.holding;
+        result[index] = holding;
       }
+      notes.push({ ticker: group.ticker, shares: holding.shares, avgCost: holding.avgCost });
     });
-    return result;
+    return { holdings: result, notes: notes };
+  }
+
+  function importHoldings(existing, rows, mode) {
+    return mergeIncoming(existing, rows, mode).holdings;
+  }
+
+  function planImport(existing, rows, mode) {
+    try {
+      var planned = mergeIncoming(existing, rows, mode);
+      return {
+        error: null,
+        holdings: planned.holdings,
+        summary: planned.notes.map(function (note) {
+          return note.ticker + ' 將合併為 ' + formatCsvNumber(note.shares, 6) + ' 股、平均成本 ' + formatCsvNumber(note.avgCost, 4);
+        }),
+      };
+    } catch (error) {
+      return { error: error.message || '沒有匯入。', holdings: null, summary: [] };
+    }
   }
 
   // 市值占比小於這個比例的切片，會合併成「其他」。約 2%。
@@ -611,6 +685,7 @@
     decodeCsvBuffer: decodeCsvBuffer,
     prepareImport: prepareImport,
     importHoldings: importHoldings,
+    planImport: planImport,
     createHolding: createHolding,
     addHolding: addHolding,
     applyBuy: applyBuy,

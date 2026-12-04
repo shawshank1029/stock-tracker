@@ -238,7 +238,10 @@ test('Big5（Windows Excel 常見編碼）能還原中文標題', function () {
 test('不合法的列會被標出來', function () {
   assert.ok(errorsOf(',1,1').indexOf('代號不能空白') !== -1);
   assert.ok(errorsOf('AAPL,0,1').indexOf('股數必須大於 0') !== -1);
-  assert.ok(errorsOf('AAPL,-2,1').indexOf('股數必須大於 0') !== -1);
+  assert.strictEqual(errorsOf('AAPL,-2,1'), '');
+  var sold = Portfolio.prepareImport('AAPL,-2,1\n', 'unit');
+  assert.strictEqual(sold.rows[0].side, 'sell');
+  assert.strictEqual(sold.rows[0].shares, 2);
   assert.ok(errorsOf('AAPL,abc,1').indexOf('股數必須是數字') !== -1);
   assert.ok(errorsOf('AAPL,1,-5').indexOf('成本不能是負數') !== -1);
   assert.ok(errorsOf('BAD TICKER,1,1').indexOf('代號格式') !== -1);
@@ -246,8 +249,38 @@ test('不合法的列會被標出來', function () {
 
   var duplicated = Portfolio.prepareImport('代號,股數,成本\nAAPL,1,10\nAAPL,2,20\n', 'unit');
   assert.strictEqual(duplicated.rows[0].errors.length, 0);
-  assert.ok(duplicated.rows[1].errors.join('').indexOf('重複') !== -1);
-  assert.strictEqual(duplicated.rows[1].avgCost, null);
+  assert.strictEqual(duplicated.rows[1].errors.length, 0);
+  var combined = Portfolio.importHoldings([], duplicated.rows, 'replace');
+  assert.strictEqual(combined.length, 1);
+  assert.strictEqual(combined[0].shares, 3);
+  assert.strictEqual(combined[0].avgCost, 16.6667);
+});
+
+test('合併會把同代號加權，負股數是賣出，賣超過就整份不匯入', function () {
+  var existing = [Portfolio.createHolding('AAPL', 10, 100)];
+  var before = existing[0].shares;
+  var parsed = Portfolio.prepareImport('代號,股數,成本\nAAPL,5,200\nAAPL,5,100\nAAPL,-4,999\n', 'unit');
+  var plan = Portfolio.planImport(existing, parsed.rows, 'merge');
+  assert.strictEqual(plan.error, null);
+  assert.ok(plan.summary[0].indexOf('AAPL 將合併為 16 股、平均成本 125') !== -1);
+  var merged = Portfolio.importHoldings(existing, parsed.rows, 'merge');
+  assert.strictEqual(merged[0].shares, 16);
+  assert.strictEqual(merged[0].avgCost, 125);
+  assert.strictEqual(existing[0].shares, before);
+
+  var tooMany = Portfolio.prepareImport('AAPL,-50,1\n', 'unit');
+  var blocked = Portfolio.planImport(existing, tooMany.rows, 'merge');
+  assert.ok(blocked.error.indexOf('這次沒有匯入') !== -1);
+  assert.strictEqual(blocked.holdings, null);
+  assert.throws(function () {
+    Portfolio.importHoldings(existing, tooMany.rows, 'merge');
+  });
+  assert.strictEqual(existing[0].shares, before);
+
+  var cleared = Portfolio.prepareImport('AAPL,-10,\n', 'unit');
+  var gone = Portfolio.planImport(existing, cleared.rows, 'merge');
+  assert.ok(gone.summary[0].indexOf('將合併為 0 股、平均成本 100') !== -1);
+  assert.strictEqual(Portfolio.importHoldings(existing, cleared.rows, 'merge').length, 0);
 });
 
 test('合併會加權，取代會清掉沒出現的持股，有問題的列不會進來', function () {
