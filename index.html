@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261210-1">
+  <link rel="stylesheet" href="style.css?v=20261210-2">
 </head>
 <body class="nwb">
   <header class="site-header">
@@ -106,7 +106,7 @@
           <button type="button" class="btn" id="template-btn">下載空白範本</button>
           <button type="button" class="btn" id="import-btn" hidden>匯入 CSV</button>
           <button type="button" class="btn" id="shot-open" hidden>上傳對帳單截圖</button>
-          <input id="shot-file" type="file" accept="image/*" hidden>
+          <input id="shot-file" type="file" accept="image/*" multiple hidden>
           <button type="button" class="btn" id="export-btn">匯出 CSV</button>
           <label class="color-toggle" for="color-mode">漲跌顏色
             <select id="color-mode">
@@ -348,9 +348,13 @@
     <form id="shot-form" novalidate>
       <div class="dialog-scroll">
         <h2 id="shot-title">對帳單截圖</h2>
-        <p class="hint">勾選要寫入的代號。按「確認寫入」才會改這一頁的持股。截圖會送給 Google，請先裁掉帳號和姓名。</p>
+        <p class="hint">可以一次選多張。同一代號會加總。勾選要寫入的代號，按「確認寫入」才會改持股。截圖會送給 Google，請先裁掉帳號和姓名。</p>
         <p id="shot-status" class="hint" role="status"></p>
         <p id="shot-error" class="form-error trouble" role="alert"></p>
+        <details id="shot-error-detail" hidden>
+          <summary>詳細錯誤</summary>
+          <pre id="shot-error-raw" class="shot-error-raw"></pre>
+        </details>
         <div class="table-scroll">
           <table id="shot-table" hidden>
             <thead>
@@ -408,11 +412,11 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="portfolio.js?v=20261210-1"></script>
-  <script src="prices.js?v=20261210-1"></script>
-  <script src="chart-view.js?v=20261210-1"></script>
-  <script src="tw/holdings.js?v=20261210-1"></script>
-  <script src="tw/prices.js?v=20261210-1"></script>
-  <script type="module" src="lib/site.js?v=20261210-1"></script>
+  <script src="portfolio.js?v=20261210-2"></script>
+  <script src="prices.js?v=20261210-2"></script>
+  <script src="chart-view.js?v=20261210-2"></script>
+  <script src="tw/holdings.js?v=20261210-2"></script>
+  <script src="tw/prices.js?v=20261210-2"></script>
+  <script type="module" src="lib/site.js?v=20261210-2"></script>
 </body>
 </html>
