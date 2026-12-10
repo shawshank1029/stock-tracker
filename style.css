@@ -1284,7 +1284,52 @@ body.nwb td.ticker .ticker-name {
   overflow-wrap: anywhere;
 }
 
-.shot-warn { color: var(--trouble); font-weight: 700; }
+.shot-error-raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  margin: 6px 0 0;
+}
+
+@media (max-width: 600px) {
+  body.nwb #shot-dialog .table-scroll { overflow-x: visible; }
+
+  body.nwb #shot-table {
+    min-width: 0;
+  }
+
+  body.nwb #shot-table thead { display: none; }
+
+  body.nwb #shot-table,
+  body.nwb #shot-table tbody,
+  body.nwb #shot-table tr,
+  body.nwb #shot-table td {
+    display: block;
+    width: 100%;
+  }
+
+  body.nwb #shot-table tr {
+    margin: 0 0 10px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  body.nwb #shot-table td { padding: 4px 0; }
+
+  body.nwb #shot-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  body.nwb #shot-table .btn,
+  body.nwb #shot-dialog .dialog-actions .btn {
+    min-height: 44px;
+  }
+}
 
 @media (max-width: 600px) {
   body.nwb td.ticker .ticker-name {
