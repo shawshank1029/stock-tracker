@@ -138,7 +138,10 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.strictEqual(calls, 1);
     assert.ok(seen.url.indexOf('key=test-key') !== -1);
     assert.strictEqual(seen.body.generationConfig.responseMimeType, 'application/json');
-    assert.deepStrictEqual(ok.rows, [{ symbol: '2330', side: 'buy', shares: 1000, price: 910 }]);
+    assert.deepStrictEqual(ok.rows, [
+      { symbol: '2330', side: 'buy', shares: 1000, price: 910 },
+      { symbol: '', name: '壞掉', side: 'buy', shares: 1, price: 1 },
+    ]);
   });
 
   var missing = await shot.recognizeScreenshot({ type: 'image/jpeg' }, {
@@ -435,6 +438,46 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.ok(over.error.indexOf('要賣') !== -1);
     assert.strictEqual(over.holdings, null);
     assert.strictEqual(shot.planCheckedTrades(existing, trades, [], Portfolio.planImport).error, '請勾選要寫入的代號。');
+  });
+
+  test('台股公司名稱對得到唯一代號，對不到就不能寫入', function () {
+    var names = { '2330': '台積電', '2881': '富邦金', '2882': '國泰金', '2891': '中信金' };
+    assert.ok(shot.SCREENSHOT_PROMPT.indexOf('name') !== -1);
+    var named = shot.normalizeScreenshotRows([
+      { name: '台積電', side: 'buy', shares: '10', price: '580' },
+      { symbol: '台積電', side: 'sell', shares: '2', price: '590' },
+      { name: '中信', shares: '1', price: '30' },
+      { name: '不存在的公司', shares: '1', price: '1' },
+    ], 'tw');
+    assert.strictEqual(named.rows.length, 4);
+    assert.strictEqual(named.rows[0].symbol, '');
+    assert.strictEqual(named.rows[0].name, '台積電');
+    var resolved = shot.resolveTwNames(named.rows, names);
+    assert.strictEqual(resolved[0].symbol, '2330');
+    assert.strictEqual(resolved[0].unresolved, false);
+    assert.strictEqual(resolved[1].symbol, '2330');
+    assert.strictEqual(resolved[1].side, 'sell');
+    assert.strictEqual(resolved[2].unresolved, true);
+    assert.deepStrictEqual(resolved[2].candidates, ['2891']);
+    assert.strictEqual(resolved[3].unresolved, true);
+    var both = shot.resolveTwNames([{ name: '富邦金', shares: 1, price: 1, side: 'buy' }, { name: '富邦金', shares: 1, price: 1, side: 'buy' }], { '2881': '富邦金', '2881A': '富邦金' });
+    assert.strictEqual(both[0].unresolved, true);
+    assert.deepStrictEqual(both[0].candidates, ['2881', '2881A']);
+    var kept = shot.resolveTwNames([{ symbol: '0050', name: '台積電', shares: 1, price: 1, side: 'buy' }], names);
+    assert.strictEqual(kept[0].symbol, '0050');
+    assert.strictEqual(kept[0].unresolved, false);
+    var us = shot.normalizeScreenshotRows([{ name: '台積電', shares: '1', price: '1' }], 'us');
+    assert.deepStrictEqual(us.rows, []);
+    var plan = shot.planCheckedTrades(
+      [],
+      resolved,
+      ['2330', ''],
+      TwHoldings.planImport
+    );
+    assert.strictEqual(plan.error, null);
+    assert.strictEqual(plan.holdings.length, 1);
+    assert.strictEqual(plan.holdings[0].ticker, '2330');
+    assert.strictEqual(plan.holdings[0].shares, 8);
   });
 
   console.log('');
