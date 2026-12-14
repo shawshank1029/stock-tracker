@@ -480,6 +480,30 @@ import('../lib/screenshot.js').then(async function (shot) {
     assert.strictEqual(plan.holdings[0].shares, 8);
   });
 
+  test('多張截圖的同一代號會加總，錯誤訊息用白話，成本可以帶幣別', function () {
+    var key = shot.explainShotError('HTTP 400 INVALID_ARGUMENT API key not valid. Please pass a valid API key.');
+    assert.strictEqual(key.message, '金鑰無效，請到 AI Studio 重新產生。');
+    assert.ok(key.raw.indexOf('API key not valid') !== -1);
+    var empty = shot.explainShotError('看不懂這張截圖的辨識結果。');
+    assert.strictEqual(empty.message, '沒有讀到任何交易，請確認截圖清楚、有包含股票和股數。');
+    var rows = [
+      { symbol: 'AAPL', side: 'buy', shares: 10, price: 100 },
+      { symbol: 'AAPL', side: 'buy', shares: 10, price: 200 },
+    ];
+    var plain = shot.compareTrades([], rows, Portfolio.planImport);
+    assert.strictEqual(plain[0].mergedText, '20 股 / 150');
+    var usd = shot.compareTrades([], rows, Portfolio.planImport, function (value) { return 'US$' + value; });
+    assert.strictEqual(usd[0].mergedText, '20 股 / US$150');
+    var twd = shot.compareTrades(
+      [{ ticker: '2330', shares: 10, avgCost: 100 }],
+      [{ symbol: '2330', side: 'buy', shares: 10, price: 200 }],
+      TwHoldings.planImport,
+      function (value) { return 'NT$' + value; }
+    );
+    assert.strictEqual(twd[0].originalText, '10 股 / NT$100');
+    assert.strictEqual(twd[0].mergedText, '20 股 / NT$150');
+  });
+
   console.log('');
   console.log('通過 ' + passed + ' 項，失敗 ' + failed + ' 項');
   if (failed > 0) process.exit(1);
